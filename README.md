@@ -1,57 +1,54 @@
 # MT6750 Tablet Linux
 
-Experimental native ARM64 Linux bring-up for an unidentified MediaTek tablet.
+Experimental native ARM64 Linux bring-up for a MediaTek MT6750V/C tablet.
 
-## Target observed so far
+**Current status: research / hardware identification. No bootable image exists yet.**
+
+## Target device (observed)
 
 | Item | Observed value |
 |---|---|
 | Android product/model properties | `p50` / `T03S` |
+| Board property | `k55v1_64` |
 | Device-tree model | `MT6750V/C` |
 | Device-tree compatible | `mediatek,MT6755` |
-| CPU architecture | `aarch64` |
-| Android kernel | `Linux 3.18.79` |
-| Android build fingerprint | `T03S/T03S/T03S:8.1.0/O11019/1609328566:user/release-keys` |
-| Internal eMMC | `/proc/partitions` reports `mmcblk0`, 30,535,680 sectors of 512 bytes (about 14.6 GiB) |
-| USB storage | `sda`, one partition `sda1` |
-| Existing live USB | Ubuntu 26.04.1 LTS, `amd64` (not bootable natively on this ARM64 device) |
+| CPU architecture | AArch64 |
+| Android release property | 8.1.0 |
+| Existing kernel | Linux 3.18.79, Android build |
+| Internal eMMC | `/proc/partitions` reports 30,535,680 blocks of 1 KiB (~29.1 GiB) |
+| eMMC partition count | 32 numbered partitions |
+| External USB storage | ~30 GiB; currently contains Ubuntu 26.04.1 LTS AMD64 media |
 
-> The eMMC size is calculated from the raw kernel block count. Earlier estimates were inconsistent; trust `/proc/partitions`.
+These are observations from the running Android system, not a complete hardware specification. Some device-identification apps reported conflicting values; those are not treated as authoritative.
 
-## Goal
+## Project goal
 
-Boot a native ARM64 Linux userspace from USB storage while keeping the stock Android installation recoverable and untouched.
+Develop a device-specific boot path and ARM64 Linux userspace that can eventually run from external USB storage while leaving the stock Android installation intact and recoverable.
 
-## Current status
-
-**Research / hardware identification only. No target-specific Linux boot image exists yet.**
-
-The device-tree compatible string identifies the MT6755 family, but does not identify the exact board. The separate MT6750-family Linux project for board `k50v1` is a research reference only. Its kernel, DTB, or boot image must not be flashed here unless board compatibility is proven.
+This is a development goal, **not a confirmed capability**. The tablet has a MediaTek boot chain rather than PC UEFI. USB boot, recovery-based chainloading, and the required board-specific kernel/DTB support must be investigated before any boot attempt.
 
 ## Safety rules
 
-- Never write to `preloader`, `lk`, `boot`, `recovery`, `nvdata`, eMMC boot areas, or any raw block device during initial research.
-- Do not assume the bootloader supports booting a kernel from USB OTG.
-- Do not assume the device has UEFI.
-- Do not flash a DTB or kernel built for a different board.
-- Before any boot-chain modification, obtain verified backups and establish a tested recovery path.
-
-## Planned work
-
-1. Identify the exact board, display, touch controller, storage layout, Wi-Fi/Bluetooth combo chip, and bootloader.
-2. Locate stock kernel configuration, device tree, and vendor modules/firmware where available.
-3. Evaluate existing MT6750/MT6755 kernel work for reusable pieces.
-4. Choose a non-destructive boot method, if the bootloader permits one.
-5. Build and validate an ARM64 root filesystem for USB storage.
-6. Test peripherals incrementally, preserving Android as fallback.
+- Never write to eMMC, boot partitions, preloader, LK, NVRAM/NVDATA, or RPMB during the research phase.
+- Never flash a kernel or DTB built for a different board.
+- Keep verified stock boot/recovery images and a tested recovery path before any future boot-chain experiment.
+- Treat the existing MT6750-family Linux port as a reference, not as a drop-in image for this device.
+- Do not claim a feature works until it has been tested on this exact tablet.
 
 ## Repository layout
 
-- `docs/` — hardware notes, research, and test records
-- `device/` — target-specific device tree and configuration (only after identified)
-- `kernel/` — kernel source references, patches, and configuration
-- `boot/` — boot image tooling and documented boot experiments
-- `rootfs/` — ARM64 userspace setup
-- `scripts/` — reproducible helper scripts
+- `docs/device-profile.md` — observed hardware and software facts.
+- `docs/roadmap.md` — staged bring-up plan and acceptance criteria.
+- `kernel/` — future kernel source/configuration integration.
+- `device/` — future board-specific DTS and configuration.
+- `boot/` — future boot-image tooling and notes.
+- `rootfs/` — future ARM64 root filesystem configuration.
+- `scripts/` — reproducible build and validation scripts.
 
-No binary firmware, proprietary blobs, or third-party kernel source is included until its origin and redistribution terms are reviewed.
+## Reference implementation
+
+The project discussed during initial research is [pminervini/linux-mt6750-tablet](https://github.com/pminervini/linux-mt6750-tablet). Its documented target is board `k50v1`; this tablet reports `k55v1_64` as its board property and `mediatek,MT6755` in its device tree. Board compatibility has **not** been established. Do not flash its artifacts on this tablet.
+
+## Current milestone
+
+Milestone 0: capture reliable device facts and determine the exact board / bootloader compatibility. No partition writes are part of this milestone.
