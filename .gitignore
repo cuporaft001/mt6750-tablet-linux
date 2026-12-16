@@ -1,0 +1,38 @@
+# Kernel / cross-build outputs
+*.o
+*.a
+*.so
+*.ko
+*.mod
+*.mod.c
+*.cmd
+*.dtb
+*.dtbo
+*.img
+*.bin
+*.elf
+*.map
+*.symvers
+Module.symvers
+modules.order
+System.map
+vmlinux
+Image
+Image.gz
+zImage
+arch/arm64/boot/
+
+# Build outputs and caches
+build/
+out/
+dist/
+.cache/
+ccache/
+__pycache__/
+*.pyc
+
+# Local secrets / machine-specific configuration
+.env
+.env.*
+*.pem
+*.key
