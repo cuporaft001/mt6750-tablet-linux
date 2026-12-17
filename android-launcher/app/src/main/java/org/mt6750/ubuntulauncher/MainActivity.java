@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.graphics.Typeface;
 import android.widget.*;
-import android.view.ViewGroup;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 
@@ -28,14 +27,14 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Экспериментальная подготовка загрузки Ubuntu с USB");
+        subtitle.setText("Сбор технических данных для подготовки Ubuntu с USB");
         subtitle.setTextColor(0xFFB8C4D8);
         subtitle.setTextSize(14);
         subtitle.setPadding(0, 8, 0, 18);
         root.addView(subtitle);
 
         Button check = new Button(this);
-        check.setText("Проверить планшет и USB");
+        check.setText("Собрать данные планшета и USB");
         root.addView(check);
         Button save = new Button(this);
         save.setText("Сохранить отчёт");
@@ -45,7 +44,7 @@ public class MainActivity extends Activity {
         output.setTextColor(0xFFE5E7EB);
         output.setTextSize(13);
         output.setTypeface(Typeface.MONOSPACE);
-        output.setText("Проверка не изменяет разделы и не перезагружает устройство.");
+        output.setText("Проверка только читает сведения и монтирует ISO с USB в режиме read-only. Разделы памяти не изменяются.");
         output.setPadding(0, 18, 0, 0);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(output);
@@ -54,7 +53,7 @@ public class MainActivity extends Activity {
 
         check.setOnClickListener(v -> {
             check.setEnabled(false);
-            output.setText("Получаю root и проверяю систему…");
+            output.setText("Собираю данные…");
             new Thread(() -> {
                 String result = runRootCheck();
                 runOnUiThread(() -> { output.setText(result); check.setEnabled(true); });
@@ -73,17 +72,26 @@ public class MainActivity extends Activity {
 
     private String runRootCheck() {
         String script =
+            "set +e; " +
             "echo '=== ROOT ==='; id; " +
             "echo '=== DEVICE ==='; getprop ro.product.device; getprop ro.board.platform; getprop ro.build.version.release; " +
             "echo '=== KERNEL ==='; uname -a; " +
             "echo '=== BOOT STATE (informational) ==='; getprop ro.boot.flash.locked; getprop ro.boot.verifiedbootstate; " +
-            "echo '=== KERNEL FEATURES ==='; " +
-            "(zcat /proc/config.gz 2>/dev/null || cat /proc/config.gz 2>/dev/null) | grep -E 'CONFIG_(ARM64|KEXEC|SQUASHFS|EXT4_FS|USB_XHCI|USB_STORAGE|FB|DRM)='; " +
+            "echo '=== KERNEL CONFIG AVAILABILITY ==='; " +
+            "if [ -r /proc/config.gz ]; then echo '/proc/config.gz available'; " +
+            "(zcat /proc/config.gz 2>/dev/null || cat /proc/config.gz 2>/dev/null) | grep -E '^(CONFIG_(ARM64|ARCH_MT6755|MTK_PLATFORM|KEXEC|KEXEC_FILE|SQUASHFS|SQUASHFS_XZ|SQUASHFS_ZLIB|EXT4_FS|USB_XHCI|USB_XHCI_MTK|USB_STORAGE|FB|DRM|EFI|BLK_DEV_LOOP)=|# CONFIG_(KEXEC|SQUASHFS|DRM|EFI) is not set)'; " +
+            "else echo '/proc/config.gz unavailable'; fi; " +
             "echo '=== FILESYSTEMS ==='; cat /proc/filesystems; " +
-            "echo '=== KEXEC ==='; command -v kexec || echo 'kexec executable not found'; " +
             "echo '=== USB BLOCK DEVICES ==='; cat /proc/partitions; " +
-            "echo '=== UBUNTU MOUNT ==='; mount | grep -E 'ubuntuiso|/mnt/media_rw|/storage' | head -30; " +
-            "echo '=== CASPER FILES ==='; ls -lh /mnt/ubuntuiso/casper/vmlinuz /mnt/ubuntuiso/casper/initrd /mnt/ubuntuiso/casper/minimal.squashfs 2>&1; " +
+            "echo '=== USB SYSFS ==='; for d in /sys/block/sd*; do [ -e \"$d\" ] || continue; echo \"$d\"; cat \"$d\"/device/vendor 2>/dev/null; cat \"$d\"/device/model 2>/dev/null; for p in \"$d\"/sd*; do [ -e \"$p\" ] && echo \"PARTITION $p\"; done; done; " +
+            "echo '=== USB MOUNT POINTS ==='; mount | grep -E 'media_rw|ubuntuiso|/mnt' ; " +
+            "echo '=== USB PARTITION TYPES ==='; for d in /dev/block/sda /dev/block/sda[0-9]*; do [ -b \"$d\" ] && blkid \"$d\" 2>/dev/null; done; " +
+            "echo '=== READ-ONLY ISO MOUNT ==='; " +
+            "mkdir -p /mnt/ubuntuiso; " +
+            "if [ -b /dev/block/sda1 ] && ! mountpoint -q /mnt/ubuntuiso; then mount -t iso9660 -o ro /dev/block/sda1 /mnt/ubuntuiso 2>&1; fi; " +
+            "mount | grep /mnt/ubuntuiso; " +
+            "echo '=== CASPER CONTENTS ==='; ls -lah /mnt/ubuntuiso/casper 2>&1 | head -80; " +
+            "echo '=== CASPER REQUIRED FILES ==='; for f in vmlinuz initrd minimal.squashfs minimal.standard.squashfs; do [ -e /mnt/ubuntuiso/casper/$f ] && ls -lh /mnt/ubuntuiso/casper/$f || echo MISSING:$f; done; " +
             "echo '=== BOOT LINKS ==='; ls -l /dev/block/platform/mtk-msdc.0/11230000.msdc0/by-name/.boot /dev/block/platform/mtk-msdc.0/11230000.msdc0/by-name/recovery 2>&1; " +
             "echo '=== END ==='";
         try {
