@@ -1,0 +1,100 @@
+name: Build experimental MT6755 K55 kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/build-mt6755-kernel.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build K55 kernel with SquashFS
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y             bc bison build-essential device-tree-compiler flex             gcc-aarch64-linux-gnu libelf-dev libssl-dev python3
+
+      - name: Fetch matching MT6755 K55 kernel source
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/Vgdn1942/android_kernel_mt6755_3.18.119.git kernel
+          git -C kernel checkout 2b9237953a86a145cd801d85fdde92d656275ca8
+
+      - name: Configure K55 kernel
+        working-directory: kernel
+        run: |
+          set -euxo pipefail
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- k55v1_64_bsp_defconfig
+          scripts/config --enable SQUASHFS
+          scripts/config --enable SQUASHFS_XZ
+          scripts/config --enable SQUASHFS_ZLIB
+          scripts/config --enable SQUASHFS_LZO
+          scripts/config --enable SQUASHFS_LZ4
+          scripts/config --enable BLK_DEV_LOOP
+          scripts/config --enable ISO9660_FS
+          scripts/config --enable EFI_PARTITION
+          scripts/config --enable FAT_FS
+          scripts/config --enable VFAT_FS
+          scripts/config --enable DEVTMPFS
+          scripts/config --enable DEVTMPFS_MOUNT
+          scripts/config --enable PROC_FS
+          scripts/config --enable SYSFS
+          scripts/config --enable TMPFS
+          scripts/config --enable USB_XHCI_HCD
+          scripts/config --enable USB_XHCI_PLATFORM
+          scripts/config --enable USB_XHCI_MTK
+          scripts/config --enable USB_STORAGE
+          scripts/config --enable EXT4_FS
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          grep -E '^(CONFIG_(ARCH_MTK_PROJECT|MTK_PLATFORM|SQUASHFS|SQUASHFS_XZ|SQUASHFS_ZLIB|SQUASHFS_LZO|SQUASHFS_LZ4|BLK_DEV_LOOP|ISO9660_FS|EFI_PARTITION|FAT_FS|VFAT_FS|DEVTMPFS|DEVTMPFS_MOUNT|TMPFS|USB_XHCI_HCD|USB_XHCI_PLATFORM|USB_XHCI_MTK|USB_STORAGE|EXT4_FS))=' .config
+          grep -q '^CONFIG_SQUASHFS=y$' .config
+          grep -q '^CONFIG_SQUASHFS_XZ=y$' .config
+          grep -q '^CONFIG_USB_XHCI_MTK=y$' .config
+          grep -q '^CONFIG_USB_STORAGE=y$' .config
+          grep -q '^CONFIG_EXT4_FS=y$' .config
+
+      - name: Build kernel image and reference K55 device tree
+        working-directory: kernel
+        run: |
+          set -euxo pipefail
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 Image.gz dtbs
+          test -s arch/arm64/boot/Image.gz
+          test -s arch/arm64/boot/dts/k55v1_64_bsp.dtb
+
+      - name: Prepare and inspect build outputs
+        working-directory: kernel
+        run: |
+          set -euxo pipefail
+          mkdir -p ../kernel-artifacts
+          cp arch/arm64/boot/Image.gz ../kernel-artifacts/mt6755-k55-squashfs-Image.gz
+          cp arch/arm64/boot/dts/k55v1_64_bsp.dtb ../kernel-artifacts/k55v1_64_bsp-reference.dtb
+          cp .config ../kernel-artifacts/kernel.config
+          {
+            echo "Source: Vgdn1942/android_kernel_mt6755_3.18.119"
+            echo "Commit: 2b9237953a86a145cd801d85fdde92d656275ca8"
+            echo "Defconfig: k55v1_64_bsp_defconfig"
+            echo "Purpose: build-validation only; NOT a flashable boot image"
+            echo "Device tree: reference K55 BSP tree; hardware match is not yet verified"
+            echo
+            grep -E '^(CONFIG_(ARCH_MTK_PROJECT|MTK_PLATFORM|SQUASHFS|SQUASHFS_XZ|SQUASHFS_ZLIB|SQUASHFS_LZO|SQUASHFS_LZ4|BLK_DEV_LOOP|ISO9660_FS|EFI_PARTITION|USB_XHCI_MTK|USB_STORAGE|EXT4_FS))=' .config
+          } > ../kernel-artifacts/BUILD-INFO.txt
+          sha256sum ../kernel-artifacts/* > ../kernel-artifacts/SHA256SUMS.txt
+          file ../kernel-artifacts/mt6755-k55-squashfs-Image.gz ../kernel-artifacts/k55v1_64_bsp-reference.dtb
+
+      - name: Upload experimental kernel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mt6755-k55-squashfs-kernel-research
+          path: kernel-artifacts/*
+          if-no-files-found: error
+          retention-days: 30
