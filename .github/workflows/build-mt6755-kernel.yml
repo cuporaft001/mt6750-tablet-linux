@@ -73,7 +73,7 @@ jobs:
         working-directory: kernel
         run: |
           set -euxo pipefail
-          find . -type f \\( -name Makefile -o -name '*.mk' \\) -exec sed -i 's/-Werror/-Wno-error/g' {} +
+          find . -type f \( -name Makefile -o -name '*.mk' \) -exec sed -i 's/-Werror/-Wno-error/g' {} +
           if grep -R --include=Makefile --include='*.mk' -- '-Werror' .; then
             echo "Unconverted -Werror remains in kernel Makefiles"
             exit 1
