@@ -63,6 +63,12 @@ jobs:
           grep -q '^CONFIG_USB_STORAGE=y$' .config
           grep -q '^CONFIG_EXT4_FS=y$' .config
 
+      - name: Convert legacy MediaTek DCT scripts for Python 3
+        working-directory: kernel
+        run: |
+          set -euxo pipefail
+          2to3 -w -n tools/dct
+
       - name: Build kernel image and reference K55 device tree
         working-directory: kernel
         run: |
