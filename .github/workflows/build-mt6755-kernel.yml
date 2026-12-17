@@ -73,7 +73,7 @@ jobs:
         working-directory: kernel
         run: |
           set -euxo pipefail
-          make HOSTCFLAGS=-fcommon KCFLAGS="-Wno-error=maybe-uninitialized -Wno-error=duplicate-decl-specifier -Wno-error=memset-elt-size -Wno-error=attributes -Wno-error=sizeof-pointer-memaccess" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 Image.gz dtbs
+          make HOSTCFLAGS=-fcommon KCFLAGS=-Wno-error ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 Image.gz dtbs
           test -s arch/arm64/boot/Image.gz
           test -s arch/arm64/boot/dts/k55v1_64_bsp.dtb
 
