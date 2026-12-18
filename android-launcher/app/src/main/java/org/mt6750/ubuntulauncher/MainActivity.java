@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
     private File installPayload() throws Exception {
         payloadDir = new File(getFilesDir(), "linux-payload");
         if (!payloadDir.exists() && !payloadDir.mkdirs()) throw new IOException("Не удалось создать каталог payload");
-        String[] names = {"Image", "board.dtb", "initramfs.cpio.gzdatadata", "linux-usb.img.gzdatadata", "kexec", "BUILD-INFO.txt", "SHA256SUMS.txt", "KEXEC-LICENSE.txt"};
+        String[] names = {"Image", "board.dtb", "initramfs.cpio.gzdata", "linux-usb.img.gzdata", "kexec", "BUILD-INFO.txt", "SHA256SUMS.txt", "KEXEC-LICENSE.txt"};
         for (String name : names) {
             File dest = new File(payloadDir, name);
             try (InputStream in = getAssets().open("linux/" + name);
@@ -127,7 +127,7 @@ public class MainActivity extends Activity {
                 if (parts.length == 2) sums.put(parts[1].trim().replaceFirst("^\\*", ""), parts[0]);
             }
         }
-        String[] required = {"Image", "board.dtb", "initramfs.cpio.gzdatadata", "linux-usb.img.gzdatadata", "kexec"};
+        String[] required = {"Image", "board.dtb", "initramfs.cpio.gzdata", "linux-usb.img.gzdata", "kexec"};
         for (String name : required) {
             String expected = sums.get(name);
             if (expected == null) throw new IOException("Нет SHA256 для " + name);
@@ -190,7 +190,7 @@ public class MainActivity extends Activity {
         File dir = installPayload();
         return "Встроенные файлы проверены по SHA-256.\nКаталог: " + dir.getAbsolutePath() +
             "\nImage: " + new File(dir, "Image").length() + " bytes\nUSB-образ (gzip): " +
-            new File(dir, "linux-usb.img.gzdatadata").length() + " bytes\n\n" +
+            new File(dir, "linux-usb.img.gzdata").length() + " bytes\n\n" +
             runRoot(commonChecks(dir.getAbsolutePath()), 180);
     }
 
