@@ -221,15 +221,20 @@ public class MainActivity extends Activity {
 
         return commonChecks(dir) +
             "MNT=/data/local/tmp/k55-linux/installer-mnt; mkdir -p \"$MNT\"; " +
-            "KERNEL=/data/local/tmp/k55-linux/installer-vmlinuz; INITRD=/data/local/tmp/k55-linux/installer-initrd; FOUND=0; " +
-            "echo '=== SEARCH ARM64 UBUNTU INSTALLER (READ ONLY) ==='; " +
+            "KERNEL=/data/local/tmp/k55-linux/installer-vmlinuz; INITRD=/data/local/tmp/k55-linux/installer-initrd; FOUND=0; ARM64_EFI_SEEN=0; X64_EFI_SEEN=0; " +
+            "echo '=== SEARCH ARM64 UBUNTU INSTALLER ACROSS ALL USB PARTITIONS (READ ONLY) ==='; " +
+            "for PART in /dev/block/sda[0-9]* /dev/sda[0-9]*; do [ -b \"$PART\" ] || continue; " +
+            "for TYPE in vfat iso9660; do if mount -t \"$TYPE\" -o ro \"$PART\" \"$MNT\" 2>/dev/null; then " +
+            "[ -e \"$MNT/EFI/BOOT/BOOTAA64.EFI\" ] && ARM64_EFI_SEEN=1; " +
+            "[ -e \"$MNT/EFI/BOOT/BOOTX64.EFI\" ] && X64_EFI_SEEN=1; umount \"$MNT\"; fi; done; done; " +
+            "echo \"ARM64_EFI_SEEN=$ARM64_EFI_SEEN X64_EFI_SEEN=$X64_EFI_SEEN\"; " +
             "for PART in /dev/block/sda[0-9]* /dev/sda[0-9]*; do " +
             "[ -b \"$PART\" ] || continue; " +
             "for TYPE in iso9660 vfat ext4; do OPT=ro; [ \"$TYPE\" = ext4 ] && OPT=ro,noload; " +
             "if mount -t \"$TYPE\" -o \"$OPT\" \"$PART\" \"$MNT\" 2>/dev/null; then " +
             "if [ -e \"$MNT/EFI/BOOT/BOOTX64.EFI\" ] && [ ! -e \"$MNT/EFI/BOOT/BOOTAA64.EFI\" ]; then " +
             "echo 'X86_64_UBUNTU_INSTALL_MEDIA: AMD64 installer cannot run on this ARM64 tablet'; fi; " +
-            "if [ -e \"$MNT/EFI/BOOT/BOOTAA64.EFI\" ] && [ -s \"$MNT/casper/vmlinuz\" ] && [ -s \"$MNT/casper/initrd\" ]; then " +
+            "if [ -s \"$MNT/casper/vmlinuz\" ] && [ -s \"$MNT/casper/initrd\" ]; then " +
             "cp \"$MNT/casper/vmlinuz\" \"$KERNEL\"; cp \"$MNT/casper/initrd\" \"$INITRD\"; " +
             "CFG=''; for C in boot/grub/grub.cfg grub/grub.cfg EFI/BOOT/grub.cfg; do " +
             "if [ -s \"$MNT/$C\" ]; then CFG=\"$MNT/$C\"; break; fi; done; " +
@@ -242,7 +247,8 @@ public class MainActivity extends Activity {
             "FOUND=1; echo \"ARM64_INSTALLER_FILES_FOUND on $PART\"; fi; " +
             "umount \"$MNT\"; fi; " +
             "done; [ \"$FOUND\" = 1 ] && break; done; " +
-            "test \"$FOUND\" = 1 || { echo 'NO_BOOTABLE_ARM64_INSTALLER_FOUND (expected BOOTAA64.EFI, casper/vmlinuz and casper/initrd)'; exit 43; }; " +
+            "test \"$ARM64_EFI_SEEN\" = 1 || { if [ \"$X64_EFI_SEEN\" = 1 ]; then echo 'X86_64_UBUNTU_INSTALL_MEDIA: AMD64 EFI loader found, ARM64 loader missing'; else echo 'ARM64_EFI_LOADER_NOT_FOUND'; fi; exit 43; }; " +
+            "test \"$FOUND\" = 1 || { echo 'ARM64_EFI_FOUND_BUT_CASPER_KERNEL_OR_INITRD_MISSING'; exit 43; }; " +
             "MAGIC=$(od -An -tx1 -j56 -N4 \"$KERNEL\" 2>/dev/null | tr -d ' \\n'); " +
             "echo \"Installer kernel header offset 56: $MAGIC; kexec-tools will validate the actual ARM64 image format\"; " +
             "CMDLINE=$(cat /data/local/tmp/k55-linux/installer-cmdline.txt); " +
