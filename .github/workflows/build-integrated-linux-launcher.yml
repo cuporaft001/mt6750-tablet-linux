@@ -1,0 +1,243 @@
+name: Build integrated K55 Linux launcher
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android-launcher/**"
+      - ".github/workflows/build-integrated-linux-launcher.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ARM64 kernel, Alpine USB image and APK
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential cpio curl device-tree-compiler e2fsprogs file flex gcc-aarch64-linux-gnu libelf-dev libssl-dev python3 python3-lib2to3 unzip gzip
+
+      - name: Fetch pinned K55 kernel source
+        run: |
+          set -euxo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/Vgdn1942/android_kernel_mt6755_3.18.119.git kernel
+          git -C kernel checkout 2b9237953a86a145cd801d85fdde92d656275ca8
+
+      - name: Configure K55 kernel for USB rootfs boot
+        working-directory: kernel
+        run: |
+          set -euxo pipefail
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- k55v1_64_bsp_defconfig
+          scripts/config --enable BLK_DEV_INITRD
+          scripts/config --enable RD_GZIP
+          scripts/config --enable DEVTMPFS
+          scripts/config --enable DEVTMPFS_MOUNT
+          scripts/config --enable PROC_FS
+          scripts/config --enable SYSFS
+          scripts/config --enable EXT4_FS
+          scripts/config --enable SCSI
+          scripts/config --enable BLK_DEV_SD
+          scripts/config --enable USB_XHCI_HCD
+          scripts/config --enable USB_XHCI_PLATFORM
+          scripts/config --enable USB_XHCI_MTK
+          scripts/config --enable USB_STORAGE
+          scripts/config --enable TMPFS
+          scripts/config --enable FAT_FS
+          scripts/config --enable VFAT_FS
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          grep -E '^(CONFIG_(BLK_DEV_INITRD|RD_GZIP|DEVTMPFS|DEVTMPFS_MOUNT|PROC_FS|SYSFS|EXT4_FS|SCSI|BLK_DEV_SD|USB_XHCI_HCD|USB_XHCI_PLATFORM|USB_XHCI_MTK|USB_STORAGE))=' .config
+          for c in BLK_DEV_INITRD RD_GZIP DEVTMPFS PROC_FS SYSFS EXT4_FS SCSI BLK_DEV_SD USB_XHCI_MTK USB_STORAGE; do
+            grep -q "^CONFIG_${c}=y$" .config || { echo "Required kernel option missing: ${c}"; exit 1; }
+          done
+
+      - name: Convert legacy MediaTek DCT scripts for Python 3
+        working-directory: kernel
+        run: python3 -m lib2to3 -w -n tools/dct
+
+      - name: Relax legacy vendor warning-as-error flags
+        working-directory: kernel
+        run: |
+          set -euxo pipefail
+          find . -type f \( -name Makefile -o -name '*.mk' \) -exec sed -i 's/-Werror\([[:space:]]\|$\)/-Wno-error\1/g' {} +
+          if grep -R -nE --include=Makefile --include='*.mk' '(^|[[:space:]])-Werror([[:space:]]|$)' .; then
+            echo "Unconverted standalone -Werror remains"
+            exit 1
+          fi
+
+      - name: Build kernel Image and K55 device tree
+        working-directory: kernel
+        run: |
+          set -euxo pipefail
+          make HOSTCFLAGS=-fcommon KCFLAGS="-Wno-error -Idrivers/misc/mediatek/base/power/mt6755 -Idrivers/misc/mediatek/base/power/ppm_v1/src/mach/mt6755 -Idrivers/mmc/host/mediatek/mt6755 -Idrivers/misc/mediatek/cmdq/v2/mt6755 -Idrivers/misc/mediatek/ext_disp/mt6755 -Idrivers/misc/mediatek/m4u/mt6755 -Idrivers/misc/mediatek/mu3phy/mt6755 -Idrivers/misc/mediatek/mu3phy -Idrivers/misc/mediatek/uart/mt6755 -Idrivers/misc/mediatek/video/common/layering_rule_base/v1" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 Image Image.gz dtbs
+          test -s arch/arm64/boot/Image
+          test -s arch/arm64/boot/Image.gz
+          test -s arch/arm64/boot/dts/k55v1_64_bsp.dtb
+          file arch/arm64/boot/Image arch/arm64/boot/dts/k55v1_64_bsp.dtb
+          dtc -I dtb -O dts arch/arm64/boot/dts/k55v1_64_bsp.dtb 2>/dev/null | grep -m1 -E 'compatible = .*mediatek,MT6755'
+
+      - name: Build Alpine ARM64 root filesystem and initramfs
+        run: |
+          set -euxo pipefail
+          mkdir -p build/rootfs build/initramfs kernel-artifacts
+          cd build
+          curl -fL https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/alpine-minirootfs-3.25.0-aarch64.tar.gz -o alpine-minirootfs.tar.gz
+          curl -fL https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/alpine-minirootfs-3.25.0-aarch64.tar.gz.sha256 -o alpine-minirootfs.tar.gz.sha256
+          sha256sum -c alpine-minirootfs.tar.gz.sha256
+          tar -xzf alpine-minirootfs.tar.gz -C rootfs
+          test -x rootfs/bin/busybox
+          test -e rootfs/sbin/init
+          printf 'k55-linux\n' > rootfs/etc/hostname
+          mkdir -p rootfs/root rootfs/proc rootfs/sys rootfs/dev rootfs/run rootfs/mnt
+          cat > rootfs/init <<'INIT'
+          #!/bin/sh
+          export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+          mkdir -p /proc /sys /dev /newroot
+          mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+          mount -t proc proc /proc 2>/dev/null || true
+          mount -t sysfs sysfs /sys 2>/dev/null || true
+          mdev -s 2>/dev/null || true
+          echo "[K55] waiting for USB root disk..."
+          n=0
+          while [ ! -b /dev/sda ] && [ "$n" -lt 30 ]; do
+            sleep 1
+            n=$((n+1))
+          done
+          if [ -b /dev/sda ]; then
+            if mount -t ext4 -o rw /dev/sda /newroot 2>/dev/null; then
+              if [ -x /newroot/sbin/init ]; then
+                mount --move /dev /newroot/dev 2>/dev/null || true
+                mount --move /proc /newroot/proc 2>/dev/null || true
+                mount --move /sys /newroot/sys 2>/dev/null || true
+                exec switch_root /newroot /sbin/init
+              fi
+            fi
+          fi
+          echo "[K55] USB root filesystem not found; entering rescue shell."
+          exec /bin/sh
+          INIT
+          chmod 0755 rootfs/init
+          truncate -s 256M ../kernel-artifacts/linux-usb.img
+          sudo mkfs.ext4 -F -m 0 -L K55ROOTFS -d rootfs ../kernel-artifacts/linux-usb.img
+          sudo e2fsck -fn ../kernel-artifacts/linux-usb.img
+          cp -a rootfs/. initramfs/
+          chmod 0755 initramfs/init
+          cd initramfs
+          find . -print0 | cpio --null -o --format=newc | gzip -9 > ../../kernel-artifacts/initramfs.cpio.gz
+          cd ../..
+          gzip -9 -c kernel-artifacts/linux-usb.img > kernel-artifacts/linux-usb.img.gz
+          gzip -t kernel-artifacts/initramfs.cpio.gz
+          gzip -t kernel-artifacts/linux-usb.img.gz
+          test -s kernel-artifacts/initramfs.cpio.gz
+          test -s kernel-artifacts/linux-usb.img.gz
+
+      - name: Add pinned Android ARM64 kexec helper and licenses
+        run: |
+          set -euxo pipefail
+          mkdir -p android-launcher/app/src/main/assets/linux
+          curl -fL https://raw.githubusercontent.com/evdenis/kexec/5540626973321e1ec7f7d8c9ff3b858dbe3605c8/kexec-bin/arm64/kexec -o android-launcher/app/src/main/assets/linux/kexec
+          curl -fL https://raw.githubusercontent.com/evdenis/kexec/5540626973321e1ec7f7d8c9ff3b858dbe3605c8/LICENSE -o android-launcher/app/src/main/assets/linux/KEXEC-LICENSE.txt
+          chmod 0755 android-launcher/app/src/main/assets/linux/kexec
+          file android-launcher/app/src/main/assets/linux/kexec | grep -qi 'aarch64'
+          file android-launcher/app/src/main/assets/linux/kexec | grep -qi 'static'
+
+      - name: Assemble verified Linux payload into APK
+        run: |
+          set -euxo pipefail
+          ASSETS=android-launcher/app/src/main/assets/linux
+          cp kernel/arch/arm64/boot/Image "$ASSETS/Image"
+          cp kernel/arch/arm64/boot/dts/k55v1_64_bsp.dtb "$ASSETS/board.dtb"
+          cp kernel-artifacts/initramfs.cpio.gz "$ASSETS/initramfs.cpio.gz"
+          cp kernel-artifacts/linux-usb.img.gz "$ASSETS/linux-usb.img.gz"
+          {
+            echo "Device target: k55v1_64 / MT6755 compatible"
+            echo "Kernel source: Vgdn1942/android_kernel_mt6755_3.18.119"
+            echo "Kernel commit: 2b9237953a86a145cd801d85fdde92d656275ca8"
+            echo "Defconfig: k55v1_64_bsp_defconfig"
+            echo "Root filesystem: Alpine Linux 3.25.0 aarch64 minirootfs"
+            echo "Boot method: kexec from the running Android kernel"
+            echo "USB target: removable /dev/block/sda, raw ext4 filesystem"
+            echo "Internal boot/recovery partitions: not written"
+            echo "Hardware validation: not yet performed on the physical tablet"
+          } > "$ASSETS/BUILD-INFO.txt"
+          cd "$ASSETS"
+          sha256sum Image board.dtb initramfs.cpio.gz linux-usb.img.gz kexec > SHA256SUMS.txt
+          cd ../../../../../../..
+          ls -lh android-launcher/app/src/main/assets/linux
+          gzip -t android-launcher/app/src/main/assets/linux/initramfs.cpio.gz
+          gzip -t android-launcher/app/src/main/assets/linux/linux-usb.img.gz
+          sudo e2fsck -fn kernel-artifacts/linux-usb.img
+          test "$(dd if=kernel-artifacts/linux-usb.img bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "53ef"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android command-line tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          mkdir -p "$ANDROID_HOME/cmdline-tools/latest"
+          curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-12266719_latest.zip -o "$RUNNER_TEMP/cmdline-tools.zip"
+          mkdir -p "$RUNNER_TEMP/android-tools"
+          unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$RUNNER_TEMP/android-tools"
+          mv "$RUNNER_TEMP/android-tools/cmdline-tools/"* "$ANDROID_HOME/cmdline-tools/latest/"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Install Android platform and build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +o pipefail
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
+          set -o pipefail
+          sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build debug APK
+        working-directory: android-launcher
+        run: gradle assembleDebug
+
+      - name: Verify APK and embedded payload
+        run: |
+          set -euxo pipefail
+          APK=android-launcher/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          unzip -t "$APK"
+          unzip -l "$APK" | grep 'assets/linux/Image$'
+          unzip -l "$APK" | grep 'assets/linux/board.dtb$'
+          unzip -l "$APK" | grep 'assets/linux/initramfs.cpio.gz$'
+          unzip -l "$APK" | grep 'assets/linux/linux-usb.img.gz$'
+          unzip -l "$APK" | grep 'assets/linux/kexec$'
+          unzip -p "$APK" assets/linux/SHA256SUMS.txt > /tmp/embedded-SHA256SUMS.txt
+          while read -r hash name; do
+            unzip -p "$APK" "assets/linux/$name" | sha256sum | grep -q "^$hash "
+          done < /tmp/embedded-SHA256SUMS.txt
+          file "$APK"
+          ls -lh "$APK"
+
+      - name: Upload integrated Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: k55-linux-boot-apk
+          path: android-launcher/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
