@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Bundle;
 import android.graphics.Typeface;
-import android.view.View;
 import android.widget.*;
 import java.io.*;
 import java.security.MessageDigest;
@@ -19,7 +18,6 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         getWindow().setStatusBarColor(0xFF111827);
         getWindow().setNavigationBarColor(0xFF111827);
-
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(24, 28, 24, 20);
@@ -33,14 +31,14 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("ARM64 kernel + Alpine Linux. Запуск через kexec без записи во внутренние разделы Android.");
+        subtitle.setText("Встроенные ARM64 kernel + Alpine Linux. Запуск через kexec, без прошивки внутренних разделов.");
         subtitle.setTextColor(0xFFB8C4D8);
         subtitle.setTextSize(14);
         subtitle.setPadding(0, 8, 0, 18);
         root.addView(subtitle);
 
-        checkButton = makeButton("1. Проверить планшет и возможность загрузки");
-        prepareButton = makeButton("2. Подготовить USB (все данные будут стёрты)");
+        checkButton = makeButton("1. Проверить планшет и kexec");
+        prepareButton = makeButton("2. Установить Linux на USB (стирает USB)");
         launchButton = makeButton("3. Перезагрузиться в Linux");
         root.addView(checkButton);
         root.addView(prepareButton);
@@ -50,27 +48,27 @@ public class MainActivity extends Activity {
         output.setTextColor(0xFFE5E7EB);
         output.setTextSize(13);
         output.setTypeface(Typeface.MONOSPACE);
-        output.setText("Пакет ядра встроен в APK. Сначала выполни проверку. Внутренние boot/recovery-разделы приложение не изменяет.");
+        output.setText("Сначала запусти проверку. Внутренние boot/recovery-разделы приложение не изменяет.");
         output.setPadding(0, 18, 0, 0);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(output);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
 
-        checkButton.setOnClickListener(v -> runTask(checkButton, "Проверка", this::checkDevice));
+        checkButton.setOnClickListener(v -> runTask(checkButton, this::checkDevice));
         prepareButton.setOnClickListener(v -> new AlertDialog.Builder(this)
             .setTitle("Стереть USB-накопитель?")
             .setMessage("Будет полностью перезаписан только съёмный USB-диск /dev/block/sda. Все файлы на нём, включая текущий Ubuntu ISO, будут удалены. Внутренняя память планшета не затрагивается.")
             .setNegativeButton("Отмена", (d, w) -> {})
             .setPositiveButton("Стереть и установить Linux", (d, w) ->
-                runTask(prepareButton, "Подготовка USB", this::prepareUsb))
+                runTask(prepareButton, this::prepareUsb))
             .show());
         launchButton.setOnClickListener(v -> new AlertDialog.Builder(this)
             .setTitle("Запустить Linux?")
-            .setMessage("Android будет остановлен, и приложение передаст управление ARM64-ядру через kexec. Возврат в Android потребует обычной аппаратной перезагрузки.")
+            .setMessage("Android будет остановлен, и управление перейдёт ARM64-ядру через kexec. Для возврата в Android понадобится аппаратная перезагрузка.")
             .setNegativeButton("Отмена", (d, w) -> {})
             .setPositiveButton("Загрузить Linux", (d, w) ->
-                runTask(launchButton, "Запуск Linux", this::launchLinux))
+                runTask(launchButton, this::launchLinux))
             .show());
     }
 
@@ -82,18 +80,15 @@ public class MainActivity extends Activity {
 
     private interface Task { String run() throws Exception; }
 
-    private void runTask(Button button, String title, Task task) {
+    private void runTask(Button button, Task task) {
         setButtons(false);
-        output.setText(title + ": выполняется…\n");
+        output.setText("Выполняется…\n");
         new Thread(() -> {
             String result;
             try { result = task.run(); }
             catch (Exception e) { result = "ОШИБКА: " + e.getClass().getSimpleName() + ": " + e.getMessage(); }
             final String text = result;
-            runOnUiThread(() -> {
-                output.setText(text);
-                setButtons(true);
-            });
+            runOnUiThread(() -> { output.setText(text); setButtons(true); });
         }).start();
     }
 
@@ -106,21 +101,46 @@ public class MainActivity extends Activity {
     private File installPayload() throws Exception {
         payloadDir = new File(getFilesDir(), "linux-payload");
         if (!payloadDir.exists() && !payloadDir.mkdirs()) throw new IOException("Не удалось создать каталог payload");
-        String[] names = {"Image", "board.dtb", "initramfs.cpio.gz", "linux-usb.img", "kexec", "BUILD-INFO.txt", "SHA256SUMS.txt", "KEXEC-LICENSE.txt"};
+        String[] names = {"Image", "board.dtb", "initramfs.cpio.gz", "linux-usb.img.gz", "kexec", "BUILD-INFO.txt", "SHA256SUMS.txt", "KEXEC-LICENSE.txt"};
         for (String name : names) {
             File dest = new File(payloadDir, name);
             try (InputStream in = getAssets().open("linux/" + name);
                  FileOutputStream out = new FileOutputStream(dest)) {
-                byte[] buffer = new byte[1024 * 128];
+                byte[] buffer = new byte[131072];
                 int n;
                 while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
                 out.getFD().sync();
             }
-            if (name.equals("kexec")) {
-                if (!dest.setExecutable(true, true)) Runtime.getRuntime().exec(new String[]{"chmod", "700", dest.getAbsolutePath()}).waitFor();
+            if (name.equals("kexec") && !dest.setExecutable(true, true))
+                throw new IOException("Не удалось выставить executable для kexec");
+        }
+        verifyPayload(payloadDir);
+        return payloadDir;
+    }
+
+    private void verifyPayload(File dir) throws Exception {
+        java.util.HashMap<String, String> sums = new java.util.HashMap<>();
+        try (BufferedReader r = new BufferedReader(new FileReader(new File(dir, "SHA256SUMS.txt")))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                String[] parts = line.trim().split("\\s+", 2);
+                if (parts.length == 2) sums.put(parts[1].trim().replaceFirst("^\\*", ""), parts[0]);
             }
         }
-        return payloadDir;
+        String[] required = {"Image", "board.dtb", "initramfs.cpio.gz", "linux-usb.img.gz", "kexec"};
+        for (String name : required) {
+            String expected = sums.get(name);
+            if (expected == null) throw new IOException("Нет SHA256 для " + name);
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            try (InputStream in = new FileInputStream(new File(dir, name))) {
+                byte[] b = new byte[131072];
+                int n;
+                while ((n = in.read(b)) != -1) md.update(b, 0, n);
+            }
+            StringBuilder actual = new StringBuilder();
+            for (byte b : md.digest()) actual.append(String.format(java.util.Locale.US, "%02x", b & 0xff));
+            if (!expected.equalsIgnoreCase(actual.toString())) throw new IOException("SHA256 не совпадает: " + name);
+        }
     }
 
     private String q(String value) { return "'" + value.replace("'", "'\\''") + "'"; }
@@ -150,35 +170,37 @@ public class MainActivity extends Activity {
     }
 
     private String commonChecks(String dir) {
-        String p = q(dir);
+        String source = q(dir);
         return "set -eu\n" +
-            "P=" + p + "\nKEXEC=\"$P/kexec\"\n" +
+            "SRC=" + source + "\nSTAGE=/data/local/tmp/k55-linux\nmkdir -p \"$STAGE\"\n" +
+            "for f in Image board.dtb initramfs.cpio.gz kexec linux-usb.img.gz; do cp \"$SRC/$f\" \"$STAGE/$f\"; done\n" +
+            "chmod 700 \"$STAGE/kexec\"\nP=\"$STAGE\"\nKEXEC=\"$P/kexec\"\n" +
             "echo '=== ROOT ==='; id\n" +
             "test \"$(id -u)\" = 0 || { echo 'ROOT_REQUIRED'; exit 20; }\n" +
             "echo '=== DEVICE ==='; echo BOARD=$(getprop ro.product.board); echo MODEL=$(getprop ro.product.model); echo KERNEL=$(uname -a)\n" +
             "BOARD=$(getprop ro.product.board); case \"$BOARD\" in *k55v1_64*) ;; *) echo 'WRONG_BOARD: expected k55v1_64'; exit 21;; esac\n" +
             "COMPAT=$(tr '\\000' '\\n' </proc/device-tree/compatible 2>/dev/null || true); echo \"$COMPAT\"; echo \"$COMPAT\" | grep -q 'mediatek,MT6755' || { echo 'WRONG_DEVICE_TREE_COMPATIBLE'; exit 22; }\n" +
-            "echo '=== EMBEDDED FILES ==='; for f in Image board.dtb initramfs.cpio.gz linux-usb.img kexec; do test -s \"$P/$f\" || { echo MISSING:$f; exit 23; }; done\n" +
+            "echo '=== EMBEDDED FILES ==='; for f in Image board.dtb initramfs.cpio.gz linux-usb.img.gz kexec; do test -s \"$P/$f\" || { echo MISSING:$f; exit 23; }; done\n" +
             "echo '=== HOST KEXEC CONFIG ==='; CFG=''; if [ -r /proc/config.gz ]; then CFG=$(gzip -dc /proc/config.gz 2>/dev/null || true); elif [ -r /proc/config ]; then CFG=$(cat /proc/config); fi; echo \"$CFG\" | grep -E '^CONFIG_KEXEC(_FILE)?=y$' || echo 'CONFIG_NOT_EXPOSED_OR_DISABLED (runtime load test follows)'\n" +
-            "echo '=== USB DEVICE ==='; test -b /dev/block/sda || test -b /dev/sda || { echo 'USB_DISK_NOT_FOUND'; exit 24; }; test \"$(cat /sys/block/sda/removable 2>/dev/null || echo 0)\" = 1 || { echo 'sda_is_not_removable'; exit 25; }; SECTORS=$(cat /sys/block/sda/size); echo \"sda sectors=$SECTORS removable=1\"; test \"$SECTORS\" -ge 1048576 || { echo 'USB_TOO_SMALL (need at least 512 MiB)'; exit 26; }\n" +
+            "echo '=== USB DEVICE ==='; test -b /dev/block/sda || test -b /dev/sda || { echo 'USB_DISK_NOT_FOUND'; exit 24; }; test \"$(cat /sys/block/sda/removable 2>/dev/null || echo 0)\" = 1 || { echo 'sda_is_not_removable'; exit 25; }; SECTORS=$(cat /sys/block/sda/size); echo \"sda sectors=$SECTORS removable=1\"; test \"$SECTORS\" -ge 524288 || { echo 'USB_TOO_SMALL (need at least 256 MiB)'; exit 26; }\n" +
             "echo '=== KEXEC LOAD/UNLOAD TEST ==='; CMDLINE='console=tty0 root=/dev/sda rootfstype=ext4 rootwait rw init=/init loglevel=7'; \"$KEXEC\" -l \"$P/Image\" --initrd=\"$P/initramfs.cpio.gz\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; \"$KEXEC\" -u; echo 'KEXEC_TEST_OK'\n";
     }
 
     private String checkDevice() throws Exception {
         File dir = installPayload();
-        String preflight = runRoot(commonChecks(dir.getAbsolutePath()), 180);
-        return "PAYLOAD: " + dir.getAbsolutePath() + "\n" +
-            "Размер Image: " + new File(dir, "Image").length() + " bytes\n" +
-            "Размер USB-образа: " + new File(dir, "linux-usb.img").length() + " bytes\n\n" + preflight;
+        return "Встроенные файлы проверены по SHA-256.\nКаталог: " + dir.getAbsolutePath() +
+            "\nImage: " + new File(dir, "Image").length() + " bytes\nUSB-образ (gzip): " +
+            new File(dir, "linux-usb.img.gz").length() + " bytes\n\n" +
+            runRoot(commonChecks(dir.getAbsolutePath()), 180);
     }
 
     private String prepareUsb() throws Exception {
         File dir = installPayload();
-        String common = commonChecks(dir.getAbsolutePath());
-        String script = common +
+        String script = commonChecks(dir.getAbsolutePath()) +
             "echo '=== UNMOUNT USB ==='; DEV=/dev/block/sda; [ -b \"$DEV\" ] || DEV=/dev/sda; " +
             "for m in $(awk '$1 ~ /sda/ {print $2}' /proc/mounts); do umount \"$m\" || { echo 'USB_UNMOUNT_FAILED'; exit 30; }; done\n" +
-            "echo '=== WRITE LINUX DISK IMAGE (USB ONLY) ==='; dd if=\"$P/linux-usb.img\" of=\"$DEV\" bs=4M conv=fsync; sync\n" +
+            "echo '=== VERIFY IMAGE ARCHIVE ==='; gzip -t \"$P/linux-usb.img.gz\"\n" +
+            "echo '=== WRITE LINUX IMAGE TO REMOVABLE USB ONLY ==='; gzip -dc \"$P/linux-usb.img.gz\" | dd of=\"$DEV\" bs=4M conv=fsync; sync\n" +
             "echo '=== VERIFY EXT4 SUPERBLOCK ==='; MAGIC=$(dd if=\"$DEV\" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \\n'); echo \"ext4_magic=$MAGIC\"; test \"$MAGIC\" = '53ef' || { echo 'USB_VERIFY_FAILED'; exit 31; }; echo 'USB_READY';\n";
         return runRoot(script, 900);
     }
