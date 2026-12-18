@@ -94,8 +94,9 @@ jobs:
           tar -xzf alpine-minirootfs-3.25.0-aarch64.tar.gz -C rootfs
           test -x rootfs/bin/busybox
           test -e rootfs/sbin/init
-          rootfs/bin/busybox --list | grep -qx switch_root
-          rootfs/bin/busybox --list | grep -qx mdev
+          file rootfs/bin/busybox | grep -qi 'ARM aarch64'
+          strings rootfs/bin/busybox | grep -Fxq 'switch_root'
+          strings rootfs/bin/busybox | grep -Fxq 'mdev'
           printf 'k55-linux\n' > rootfs/etc/hostname
           mkdir -p rootfs/root rootfs/proc rootfs/sys rootfs/dev rootfs/run rootfs/mnt
           cat > rootfs/init <<'INIT'
