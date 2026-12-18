@@ -183,8 +183,8 @@ public class MainActivity extends Activity {
             "if mount -t ext4 -o ro,noload \"$PART\" \"$MNT\" 2>/dev/null; then " +
             "INIT=$(readlink -f \"$MNT/sbin/init\" 2>/dev/null || echo \"$MNT/sbin/init\"); " +
             "if [ -f \"$INIT\" ]; then MACH=$(od -An -tu2 -j18 -N2 \"$INIT\" 2>/dev/null | tr -d ' '); " +
-            "if [ \"$MACH\" = 183 ]; then echo \"ARM64_UBUNTU_ROOT=$PART\"; FOUND=$PART; umount \"$MNT\"; break; " +
-            "else echo \"NON_ARM64_ROOT=$PART ELF_MACHINE=$MACH\"; fi; fi; umount \"$MNT\"; fi; done; " +
+            "if [ \\"$MACH\\" = 183 ]; then BASE=${PART##*/}; FOUND=/dev/$BASE; echo \\"ARM64_UBUNTU_ROOT=$FOUND\\"; umount \\"$MNT\\"; break; " +
+            "elif [ \\"$MACH\\" = 62 ]; then echo \\"X86_64_UBUNTU_ROOT_NOT_SUPPORTED=$PART\\"; else echo \\"NON_ARM64_ROOT=$PART ELF_MACHINE=$MACH\\"; fi; fi; umount \\"$MNT\\"; fi; done; " +
             "if [ -z \"$FOUND\" ]; then " +
             "for PART in /dev/block/sda[0-9]* /dev/sda[0-9]*; do [ -b \"$PART\" ] || continue; " +
             "for TYPE in vfat iso9660; do if mount -t \"$TYPE\" -o ro \"$PART\" \"$MNT\" 2>/dev/null; then " +
