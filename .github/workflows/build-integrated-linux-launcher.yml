@@ -145,7 +145,7 @@ jobs:
           gzip -t kernel-artifacts/initramfs.cpio.gz
           test -s kernel-artifacts/initramfs.cpio.gz
           file kernel-artifacts/initramfs.cpio.gz
-          gzip -dc kernel-artifacts/initramfs.cpio.gz | cpio -it | grep -qx "./init"
+          gzip -dc kernel-artifacts/initramfs.cpio.gz | cpio -it 2>/dev/null | awk '$0 == "init" || $0 == "./init" { found=1 } END { exit !found }'
 
       - name: Add pinned Android ARM64 kexec helper and licenses
         run: |
