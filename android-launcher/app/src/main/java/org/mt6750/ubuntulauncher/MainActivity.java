@@ -308,7 +308,7 @@ public class MainActivity extends Activity {
     }
 
     private String rebootBootloader() throws Exception {
-        String script = "set -eu; test \\"$(id -u)\\" = 0; " +
+        String script = "set -eu; test \"$(id -u)\" = 0; " +
             "echo '=== BOOTLOADER REQUEST ==='; " +
             "echo MODEL=$(getprop ro.product.model); echo BOARD=$(getprop ro.product.board); " +
             "echo BOOTMODE=$(getprop ro.bootmode); echo SLOT=$(getprop ro.boot.slot_suffix); " +
