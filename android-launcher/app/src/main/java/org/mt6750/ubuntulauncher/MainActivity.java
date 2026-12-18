@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
     private File installPayload() throws Exception {
         payloadDir = new File(getFilesDir(), "linux-payload");
         if (!payloadDir.exists() && !payloadDir.mkdirs()) throw new IOException("Не удалось создать каталог payload");
-        String[] names = {"Image", "board.dtb", "initramfs.cpio.gz", "linux-usb.img.gz", "kexec", "BUILD-INFO.txt", "SHA256SUMS.txt", "KEXEC-LICENSE.txt"};
+        String[] names = {"Image", "board.dtb", "initramfs.cpio.gzdatadata", "linux-usb.img.gzdatadata", "kexec", "BUILD-INFO.txt", "SHA256SUMS.txt", "KEXEC-LICENSE.txt"};
         for (String name : names) {
             File dest = new File(payloadDir, name);
             try (InputStream in = getAssets().open("linux/" + name);
@@ -127,7 +127,7 @@ public class MainActivity extends Activity {
                 if (parts.length == 2) sums.put(parts[1].trim().replaceFirst("^\\*", ""), parts[0]);
             }
         }
-        String[] required = {"Image", "board.dtb", "initramfs.cpio.gz", "linux-usb.img.gz", "kexec"};
+        String[] required = {"Image", "board.dtb", "initramfs.cpio.gzdatadata", "linux-usb.img.gzdatadata", "kexec"};
         for (String name : required) {
             String expected = sums.get(name);
             if (expected == null) throw new IOException("Нет SHA256 для " + name);
@@ -173,24 +173,24 @@ public class MainActivity extends Activity {
         String source = q(dir);
         return "set -eu\n" +
             "SRC=" + source + "\nSTAGE=/data/local/tmp/k55-linux\nmkdir -p \"$STAGE\"\n" +
-            "for f in Image board.dtb initramfs.cpio.gz kexec linux-usb.img.gz; do cp \"$SRC/$f\" \"$STAGE/$f\"; done\n" +
+            "for f in Image board.dtb initramfs.cpio.gzdata kexec linux-usb.img.gzdata; do cp \"$SRC/$f\" \"$STAGE/$f\"; done\n" +
             "chmod 700 \"$STAGE/kexec\"\nP=\"$STAGE\"\nKEXEC=\"$P/kexec\"\n" +
             "echo '=== ROOT ==='; id\n" +
             "test \"$(id -u)\" = 0 || { echo 'ROOT_REQUIRED'; exit 20; }\n" +
             "echo '=== DEVICE ==='; echo BOARD=$(getprop ro.product.board); echo MODEL=$(getprop ro.product.model); echo KERNEL=$(uname -a)\n" +
             "BOARD=$(getprop ro.product.board); case \"$BOARD\" in *k55v1_64*) ;; *) echo 'WRONG_BOARD: expected k55v1_64'; exit 21;; esac\n" +
             "COMPAT=$(tr '\\000' '\\n' </proc/device-tree/compatible 2>/dev/null || true); echo \"$COMPAT\"; echo \"$COMPAT\" | grep -q 'mediatek,MT6755' || { echo 'WRONG_DEVICE_TREE_COMPATIBLE'; exit 22; }\n" +
-            "echo '=== EMBEDDED FILES ==='; for f in Image board.dtb initramfs.cpio.gz linux-usb.img.gz kexec; do test -s \"$P/$f\" || { echo MISSING:$f; exit 23; }; done\n" +
+            "echo '=== EMBEDDED FILES ==='; for f in Image board.dtb initramfs.cpio.gzdata linux-usb.img.gzdata kexec; do test -s \"$P/$f\" || { echo MISSING:$f; exit 23; }; done\n" +
             "echo '=== HOST KEXEC CONFIG ==='; CFG=''; if [ -r /proc/config.gz ]; then CFG=$(gzip -dc /proc/config.gz 2>/dev/null || true); elif [ -r /proc/config ]; then CFG=$(cat /proc/config); fi; echo \"$CFG\" | grep -E '^CONFIG_KEXEC(_FILE)?=y$' || echo 'CONFIG_NOT_EXPOSED_OR_DISABLED (runtime load test follows)'\n" +
             "echo '=== USB DEVICE ==='; test -b /dev/block/sda || test -b /dev/sda || { echo 'USB_DISK_NOT_FOUND'; exit 24; }; test \"$(cat /sys/block/sda/removable 2>/dev/null || echo 0)\" = 1 || { echo 'sda_is_not_removable'; exit 25; }; SECTORS=$(cat /sys/block/sda/size); echo \"sda sectors=$SECTORS removable=1\"; test \"$SECTORS\" -ge 524288 || { echo 'USB_TOO_SMALL (need at least 256 MiB)'; exit 26; }\n" +
-            "echo '=== KEXEC LOAD/UNLOAD TEST ==='; CMDLINE='console=tty0 root=/dev/sda rootfstype=ext4 rootwait rw init=/init loglevel=7'; \"$KEXEC\" -l \"$P/Image\" --initrd=\"$P/initramfs.cpio.gz\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; \"$KEXEC\" -u; echo 'KEXEC_TEST_OK'\n";
+            "echo '=== KEXEC LOAD/UNLOAD TEST ==='; CMDLINE='console=tty0 root=/dev/sda rootfstype=ext4 rootwait rw init=/init loglevel=7'; \"$KEXEC\" -l \"$P/Image\" --initrd=\"$P/initramfs.cpio.gzdata\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; \"$KEXEC\" -u; echo 'KEXEC_TEST_OK'\n";
     }
 
     private String checkDevice() throws Exception {
         File dir = installPayload();
         return "Встроенные файлы проверены по SHA-256.\nКаталог: " + dir.getAbsolutePath() +
             "\nImage: " + new File(dir, "Image").length() + " bytes\nUSB-образ (gzip): " +
-            new File(dir, "linux-usb.img.gz").length() + " bytes\n\n" +
+            new File(dir, "linux-usb.img.gzdatadata").length() + " bytes\n\n" +
             runRoot(commonChecks(dir.getAbsolutePath()), 180);
     }
 
@@ -199,8 +199,8 @@ public class MainActivity extends Activity {
         String script = commonChecks(dir.getAbsolutePath()) +
             "echo '=== UNMOUNT USB ==='; DEV=/dev/block/sda; [ -b \"$DEV\" ] || DEV=/dev/sda; " +
             "for m in $(awk '$1 ~ /sda/ {print $2}' /proc/mounts); do umount \"$m\" || { echo 'USB_UNMOUNT_FAILED'; exit 30; }; done\n" +
-            "echo '=== VERIFY IMAGE ARCHIVE ==='; gzip -t \"$P/linux-usb.img.gz\"\n" +
-            "echo '=== WRITE LINUX IMAGE TO REMOVABLE USB ONLY ==='; gzip -dc \"$P/linux-usb.img.gz\" | dd of=\"$DEV\" bs=4M conv=fsync; sync\n" +
+            "echo '=== VERIFY IMAGE ARCHIVE ==='; gzip -t \"$P/linux-usb.img.gzdata\"\n" +
+            "echo '=== WRITE LINUX IMAGE TO REMOVABLE USB ONLY ==='; gzip -dc \"$P/linux-usb.img.gzdata\" | dd of=\"$DEV\" bs=4M conv=fsync; sync\n" +
             "echo '=== VERIFY EXT4 SUPERBLOCK ==='; MAGIC=$(dd if=\"$DEV\" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \\n'); echo \"ext4_magic=$MAGIC\"; test \"$MAGIC\" = '53ef' || { echo 'USB_VERIFY_FAILED'; exit 31; }; echo 'USB_READY';\n";
         return runRoot(script, 900);
     }
@@ -209,7 +209,7 @@ public class MainActivity extends Activity {
         File dir = installPayload();
         String script = commonChecks(dir.getAbsolutePath()) +
             "DEV=/dev/block/sda; [ -b \"$DEV\" ] || DEV=/dev/sda; MAGIC=$(dd if=\"$DEV\" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \\n'); test \"$MAGIC\" = '53ef' || { echo 'USB_IMAGE_NOT_PREPARED'; exit 40; }\n" +
-            "echo '=== LOADING KERNEL ==='; CMDLINE='console=tty0 root=/dev/sda rootfstype=ext4 rootwait rw init=/init loglevel=7'; \"$KEXEC\" -l \"$P/Image\" --initrd=\"$P/initramfs.cpio.gz\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; sync; echo '=== EXECUTING KEXEC: ANDROID WILL STOP ==='; \"$KEXEC\" -e\n";
+            "echo '=== LOADING KERNEL ==='; CMDLINE='console=tty0 root=/dev/sda rootfstype=ext4 rootwait rw init=/init loglevel=7'; \"$KEXEC\" -l \"$P/Image\" --initrd=\"$P/initramfs.cpio.gzdata\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; sync; echo '=== EXECUTING KEXEC: ANDROID WILL STOP ==='; \"$KEXEC\" -e\n";
         return runRoot(script, 120);
     }
 }
