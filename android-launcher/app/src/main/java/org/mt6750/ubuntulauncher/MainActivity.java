@@ -12,7 +12,7 @@ import java.util.regex.*;
 
 public class MainActivity extends Activity {
     private TextView output;
-    private Button checkButton, launchButton, installerLaunchButton;
+    private Button checkButton, launchButton, installerLaunchButton, bootloaderButton;
     private File payloadDir;
 
     @Override public void onCreate(Bundle state) {
@@ -41,9 +41,11 @@ public class MainActivity extends Activity {
         checkButton = makeButton("1. Проверить Ubuntu и установщик на USB");
         launchButton = makeButton("2. Запустить установленную Ubuntu");
         installerLaunchButton = makeButton("3. Запустить установщик Ubuntu ARM64");
+        bootloaderButton = makeButton("4. Перезагрузить в Bootloader / Fastboot");
         root.addView(checkButton);
         root.addView(launchButton);
         root.addView(installerLaunchButton);
+        root.addView(bootloaderButton);
 
         output = new TextView(this);
         output.setTextColor(0xFFE5E7EB);
@@ -62,6 +64,12 @@ public class MainActivity extends Activity {
             .setMessage("Android будет остановлен. Продолжить только если проверка нашла существующий ARM64 Ubuntu root-раздел на USB.")
             .setNegativeButton("Отмена", (d, w) -> {})
             .setPositiveButton("Запустить Ubuntu", (d, w) -> runTask(launchButton, this::launchUbuntu))
+            .show());
+        bootloaderButton.setOnClickListener(v -> new AlertDialog.Builder(this)
+            .setTitle("Перезагрузить в Bootloader?")
+            .setMessage("Android будет немедленно остановлен. Планшет выполнит стандартную команду reboot bootloader. Если прошивка MTK не поддерживает Fastboot, устройство может просто перезагрузиться. Никакие разделы не прошиваются и не стираются.")
+            .setNegativeButton("Отмена", (d, w) -> {})
+            .setPositiveButton("Перезагрузить", (d, w) -> runTask(bootloaderButton, this::rebootBootloader))
             .show());
         installerLaunchButton.setOnClickListener(v -> new AlertDialog.Builder(this)
             .setTitle("Запустить установщик Ubuntu ARM64?")
@@ -95,6 +103,7 @@ public class MainActivity extends Activity {
         checkButton.setEnabled(enabled);
         launchButton.setEnabled(enabled);
         installerLaunchButton.setEnabled(enabled);
+        bootloaderButton.setEnabled(enabled);
     }
 
     private File installPayload() throws Exception {
@@ -296,5 +305,15 @@ public class MainActivity extends Activity {
             "\"$KEXEC\" -l \"$P/Image\" --initrd=\"$P/initramfs.cpio.gzdata\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
             "sync; echo '=== EXECUTING KEXEC: ANDROID WILL STOP ==='; \"$KEXEC\" -e\n";
         return runRoot(script, 120);
+    }
+
+    private String rebootBootloader() throws Exception {
+        String script = "set -eu; test \\"$(id -u)\\" = 0; " +
+            "echo '=== BOOTLOADER REQUEST ==='; " +
+            "echo MODEL=$(getprop ro.product.model); echo BOARD=$(getprop ro.product.board); " +
+            "echo BOOTMODE=$(getprop ro.bootmode); echo SLOT=$(getprop ro.boot.slot_suffix); " +
+            "echo 'Requesting Android reboot bootloader; no partitions will be written.'; " +
+            "sync; reboot bootloader";
+        return runRoot(script, 8);
     }
 }
