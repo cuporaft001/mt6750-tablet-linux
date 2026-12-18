@@ -49,12 +49,14 @@ jobs:
           scripts/config --enable USB_XHCI_PLATFORM
           scripts/config --enable USB_XHCI_MTK
           scripts/config --enable USB_STORAGE
+          scripts/config --enable EFI_PARTITION
+          scripts/config --enable MSDOS_PARTITION
           scripts/config --enable TMPFS
           scripts/config --enable FAT_FS
           scripts/config --enable VFAT_FS
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           grep -E '^(CONFIG_(BLK_DEV_INITRD|RD_GZIP|DEVTMPFS|DEVTMPFS_MOUNT|PROC_FS|SYSFS|EXT4_FS|SCSI|BLK_DEV_SD|USB_XHCI_HCD|USB_XHCI_PLATFORM|USB_XHCI_MTK|USB_STORAGE))=' .config
-          for c in BLK_DEV_INITRD RD_GZIP DEVTMPFS PROC_FS SYSFS EXT4_FS SCSI BLK_DEV_SD USB_XHCI_MTK USB_STORAGE; do
+          for c in BLK_DEV_INITRD RD_GZIP DEVTMPFS PROC_FS SYSFS EXT4_FS SCSI BLK_DEV_SD USB_XHCI_MTK USB_STORAGE EFI_PARTITION MSDOS_PARTITION; do
             grep -q "^CONFIG_${c}=y$" .config || { echo "Required kernel option missing: ${c}"; exit 1; }
           done
 
@@ -105,7 +107,10 @@ jobs:
           mount -t proc proc /proc 2>/dev/null || true
           mount -t sysfs sysfs /sys 2>/dev/null || true
           mdev -s 2>/dev/null || true
-          ROOTDEV="$(sed -n 's/.*root=\\([^ ]*\\).*/\\1/p' /proc/cmdline)"
+          ROOTDEV=""
+          for ARG in $(cat /proc/cmdline); do
+            case "$ARG" in root=*) ROOTDEV="${ARG#root=}";; esac
+          done
           if [ -z "$ROOTDEV" ]; then
             echo "[K55] root= device missing from kernel command line"
             exec /bin/sh
@@ -119,9 +124,9 @@ jobs:
           done
           if [ -b "$ROOTDEV" ] && mount -t ext4 -o rw "$ROOTDEV" /newroot 2>/dev/null; then
             if [ -x /newroot/sbin/init ]; then
-              mount --move /dev /newroot/dev 2>/dev/null || true
-              mount --move /proc /newroot/proc 2>/dev/null || true
-              mount --move /sys /newroot/sys 2>/dev/null || true
+              mount -o move /dev /newroot/dev 2>/dev/null || true
+              mount -o move /proc /newroot/proc 2>/dev/null || true
+              mount -o move /sys /newroot/sys 2>/dev/null || true
               exec switch_root /newroot /sbin/init
             fi
             umount /newroot
@@ -131,6 +136,7 @@ jobs:
           exec /bin/sh
           INIT
           chmod 0755 rootfs/init
+          sh -n rootfs/init
           cp -a rootfs/. initramfs/
           chmod 0755 initramfs/init
           cd initramfs
@@ -139,6 +145,7 @@ jobs:
           gzip -t kernel-artifacts/initramfs.cpio.gz
           test -s kernel-artifacts/initramfs.cpio.gz
           file kernel-artifacts/initramfs.cpio.gz
+          gzip -dc kernel-artifacts/initramfs.cpio.gz | cpio -it | grep -qx "./init"
 
       - name: Add pinned Android ARM64 kexec helper and licenses
         run: |
@@ -169,6 +176,7 @@ jobs:
             echo "Hardware validation: not yet performed on the physical tablet"
           } > "$ASSETS/BUILD-INFO.txt"
           cd "$ASSETS"
+          sha256sum Image board.dtb initramfs.cpio.gzdata kexec > SHA256SUMS.txt
           cd "$GITHUB_WORKSPACE"
           ls -lh android-launcher/app/src/main/assets/linux
           gzip -t android-launcher/app/src/main/assets/linux/initramfs.cpio.gzdata
