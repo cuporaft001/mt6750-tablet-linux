@@ -88,10 +88,10 @@ jobs:
           set -euxo pipefail
           mkdir -p build/rootfs build/initramfs kernel-artifacts
           cd build
-          curl -fL https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/alpine-minirootfs-3.25.0-aarch64.tar.gz -o alpine-minirootfs.tar.gz
-          curl -fL https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/alpine-minirootfs-3.25.0-aarch64.tar.gz.sha256 -o alpine-minirootfs.tar.gz.sha256
-          sha256sum -c alpine-minirootfs.tar.gz.sha256
-          tar -xzf alpine-minirootfs.tar.gz -C rootfs
+          curl -fL https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/alpine-minirootfs-3.25.0-aarch64.tar.gz -o alpine-minirootfs-3.25.0-aarch64.tar.gz
+          curl -fL https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/alpine-minirootfs-3.25.0-aarch64.tar.gz.sha256 -o alpine-minirootfs-3.25.0-aarch64.tar.gz.sha256
+          sha256sum -c alpine-minirootfs-3.25.0-aarch64.tar.gz.sha256
+          tar -xzf alpine-minirootfs-3.25.0-aarch64.tar.gz -C rootfs
           test -x rootfs/bin/busybox
           test -e rootfs/sbin/init
           rootfs/bin/busybox --list | grep -qx switch_root
