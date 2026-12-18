@@ -154,15 +154,42 @@ jobs:
           file kernel-artifacts/initramfs.cpio.gz
           gzip -dc kernel-artifacts/initramfs.cpio.gz | cpio -it 2>/dev/null | awk '$0 == "init" || $0 == "./init" { found=1 } END { exit !found }'
 
-      - name: Add pinned Android ARM64 kexec helper and licenses
+      - name: Build patched static ARM64 kexec-tools for Android armv8l
         run: |
           set -euxo pipefail
-          mkdir -p android-launcher/app/src/main/assets/linux
-          curl -fL https://raw.githubusercontent.com/evdenis/kexec/5540626973321e1ec7f7d8c9ff3b858dbe3605c8/kexec-bin/arm64/kexec -o android-launcher/app/src/main/assets/linux/kexec
-          curl -fL https://raw.githubusercontent.com/evdenis/kexec/5540626973321e1ec7f7d8c9ff3b858dbe3605c8/LICENSE -o android-launcher/app/src/main/assets/linux/KEXEC-LICENSE.txt
-          chmod 0755 android-launcher/app/src/main/assets/linux/kexec
-          file android-launcher/app/src/main/assets/linux/kexec | grep -qi 'aarch64'
-          file android-launcher/app/src/main/assets/linux/kexec | grep -qi 'static'
+          sudo dpkg --add-architecture arm64
+          echo "deb [arch=arm64] http://ports.ubuntu.com/ jammy main universe" | sudo tee /etc/apt/sources.list.d/arm64-ports.list
+          echo "deb [arch=arm64] http://ports.ubuntu.com/ jammy-updates main universe" | sudo tee -a /etc/apt/sources.list.d/arm64-ports.list
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake gcc-aarch64-linux-gnu libc6-dev-arm64-cross make xz-utils zlib1g-dev:arm64 liblzma-dev:arm64
+          mkdir -p build/kexec-src android-launcher/app/src/main/assets/linux
+          curl -fL https://mirrors.edge.kernel.org/pub/linux/utils/kernel/kexec/kexec-tools-2.0.32.tar.xz -o build/kexec-tools-2.0.32.tar.xz
+          tar -xJf build/kexec-tools-2.0.32.tar.xz -C build
+          cd build/kexec-tools-2.0.32
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("kexec/arch/arm64/kexec-arm64.c")
+          s = p.read_text()
+          old = '\t{ "aarch64", KEXEC_ARCH_ARM64 },'
+          new = old + '\\n\\t{ "armv8l", KEXEC_ARCH_ARM64 },'
+          if s.count(old) != 1:
+              raise SystemExit("Expected exactly one AArch64 architecture map entry; source layout changed")
+          if '"armv8l", KEXEC_ARCH_ARM64' in s:
+              raise SystemExit("armv8l mapping already exists; refusing ambiguous patch")
+          p.write_text(s.replace(old, new))
+          assert '"armv8l", KEXEC_ARCH_ARM64' in p.read_text()
+          PY
+          grep -n -A3 'const struct arch_map_entry arches' kexec/arch/arm64/kexec-arm64.c
+          ./configure --host=aarch64-linux-gnu --without-xen CC=aarch64-linux-gnu-gcc CFLAGS="-O2" LDFLAGS="-static"
+          make -j2
+          test -s build/sbin/kexec
+          aarch64-linux-gnu-strip build/sbin/kexec
+          file build/sbin/kexec | grep -qi 'ELF 64-bit.*ARM aarch64'
+          file build/sbin/kexec | grep -qi 'static'
+          cp build/sbin/kexec "$GITHUB_WORKSPACE/android-launcher/app/src/main/assets/linux/kexec"
+          curl -fL https://raw.githubusercontent.com/evdenis/kexec/5540626973321e1ec7f7d8c9ff3b858dbe3605c8/LICENSE -o "$GITHUB_WORKSPACE/android-launcher/app/src/main/assets/linux/KEXEC-LICENSE.txt"
+          chmod 0755 "$GITHUB_WORKSPACE/android-launcher/app/src/main/assets/linux/kexec"
+          strings "$GITHUB_WORKSPACE/android-launcher/app/src/main/assets/linux/kexec" | grep -F 'armv8l' | head -n 1
 
       - name: Assemble verified Linux payload into APK
         run: |
