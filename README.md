@@ -2,7 +2,7 @@
 
 Experimental native ARM64 Linux bring-up for a MediaTek MT6750V/C tablet.
 
-**Current status: research / hardware identification. No bootable image exists yet.**
+**Current status: experimental kexec-based ARM64 boot package is implemented; physical boot on the tablet has not yet been validated. No conventional flashable Android boot.img is produced.**
 
 ## Target device (observed)
 
@@ -48,6 +48,21 @@ This is a development goal, **not a confirmed capability**. The tablet has a Med
 ## Reference implementation
 
 The project discussed during initial research is [pminervini/linux-mt6750-tablet](https://github.com/pminervini/linux-mt6750-tablet). Its documented target is board `k50v1`; this tablet reports `k55v1_64` as its board property and `mediatek,MT6755` in its device tree. Board compatibility has **not** been established. Do not flash its artifacts on this tablet.
+
+
+## Integrated Android / USB boot prototype
+
+The `.github/workflows/build-integrated-linux-launcher.yml` workflow builds an APK containing the K55 ARM64 kernel Image, reference K55 DTB, Alpine ARM64 initramfs, a raw ext4 USB root filesystem image, and an ARM64 Android `kexec` helper.
+
+The app:
+- verifies its embedded files with SHA-256;
+- checks root access, board property `k55v1_64`, device-tree compatible `mediatek,MT6755`, removable USB storage and a real kexec load/unload test;
+- can write the Alpine ext4 image to removable `/dev/block/sda` after a separate destructive-operation confirmation;
+- can load the K55 kernel and initramfs with kexec.
+
+This route does **not** unlock or write the Android bootloader, and it does not write internal `boot`, `recovery`, preloader, LK, NVRAM/NVDATA, or RPMB partitions. The running Android kernel must already support kexec; when the runtime test fails, the app stops before erasing the USB drive.
+
+The package is still experimental. The reference DTB and display/touch/network drivers have not been validated on the physical tablet. The initial root filesystem is a minimal Alpine ARM64 system, not an Ubuntu desktop. The USB preparation step completely erases the selected removable USB disk.
 
 ## Current milestone
 
