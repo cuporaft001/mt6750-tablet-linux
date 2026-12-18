@@ -37,6 +37,13 @@ jobs:
           set -euxo pipefail
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- k55v1_64_bsp_defconfig
           scripts/config --enable BLK_DEV_INITRD
+          scripts/config --enable KEXEC
+          scripts/config --enable SQUASHFS
+          scripts/config --enable SQUASHFS_XZ
+          scripts/config --enable SQUASHFS_ZLIB
+          scripts/config --enable BLK_DEV_LOOP
+          scripts/config --enable ISO9660_FS
+          scripts/config --enable OVERLAY_FS
           scripts/config --enable RD_GZIP
           scripts/config --enable DEVTMPFS
           scripts/config --enable DEVTMPFS_MOUNT
@@ -55,8 +62,8 @@ jobs:
           scripts/config --enable FAT_FS
           scripts/config --enable VFAT_FS
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
-          grep -E '^(CONFIG_(BLK_DEV_INITRD|RD_GZIP|DEVTMPFS|DEVTMPFS_MOUNT|PROC_FS|SYSFS|EXT4_FS|SCSI|BLK_DEV_SD|USB_XHCI_HCD|USB_XHCI_PLATFORM|USB_XHCI_MTK|USB_STORAGE))=' .config
-          for c in BLK_DEV_INITRD RD_GZIP DEVTMPFS PROC_FS SYSFS EXT4_FS SCSI BLK_DEV_SD USB_XHCI_MTK USB_STORAGE EFI_PARTITION MSDOS_PARTITION; do
+          grep -E '^(CONFIG_(KEXEC|BLK_DEV_INITRD|RD_GZIP|DEVTMPFS|DEVTMPFS_MOUNT|PROC_FS|SYSFS|EXT4_FS|SCSI|BLK_DEV_SD|USB_XHCI_HCD|USB_XHCI_PLATFORM|USB_XHCI_MTK|USB_STORAGE|SQUASHFS|SQUASHFS_XZ|BLK_DEV_LOOP|ISO9660_FS|OVERLAY_FS))=' .config
+          for c in KEXEC BLK_DEV_INITRD RD_GZIP DEVTMPFS PROC_FS SYSFS EXT4_FS SCSI BLK_DEV_SD USB_XHCI_MTK USB_STORAGE SQUASHFS SQUASHFS_XZ BLK_DEV_LOOP ISO9660_FS OVERLAY_FS EFI_PARTITION MSDOS_PARTITION; do
             grep -q "^CONFIG_${c}=y$" .config || { echo "Required kernel option missing: ${c}"; exit 1; }
           done
 
