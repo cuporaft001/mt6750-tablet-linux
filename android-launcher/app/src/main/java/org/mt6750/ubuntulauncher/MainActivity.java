@@ -32,7 +32,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Загрузка встроенного Linux-ядра и уже установленной Ubuntu ARM64 с USB через kexec.");
+        subtitle.setText("Запуск ARM64-установщика Ubuntu с USB через kexec. Совместимость с MT6755 требует проверки.");
         subtitle.setTextColor(0xFFB8C4D8);
         subtitle.setTextSize(14);
         subtitle.setPadding(0, 8, 0, 18);
@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
         output.setTextColor(0xFFE5E7EB);
         output.setTextSize(13);
         output.setTypeface(Typeface.MONOSPACE);
-        output.setText("На USB должна быть уже установленная ARM64 Ubuntu на ext4. Встроенный kexec загружает Image + DTB + initramfs.");
+        output.setText("На USB нужен ARM64-носитель Ubuntu с EFI/BOOT/BOOTAA64.EFI и casper/vmlinuz + casper/initrd. Установка на внутренний накопитель выполняется отдельно установщиком.");
         output.setPadding(0, 18, 0, 0);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(output);
@@ -60,10 +60,10 @@ public class MainActivity extends Activity {
 
         checkButton.setOnClickListener(v -> runTask(checkButton, this::checkUsb));
         launchButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Запустить установленную Ubuntu?")
-            .setMessage("Android будет остановлен. Продолжить только если проверка нашла существующий ARM64 Ubuntu root-раздел на USB.")
+            .setTitle("Запустить установщик Ubuntu ARM64?")
+            .setMessage("Приложение попробует загрузить ядро и initrd установочного носителя через kexec. Android будет остановлен. Совместимость установщика с MT6755 не гарантирована. Не начинайте установку на внутренний накопитель, пока не проверите выбранный диск и резервные копии.")
             .setNegativeButton("Отмена", (d, w) -> {})
-            .setPositiveButton("Запустить Ubuntu", (d, w) -> runTask(launchButton, this::launchUbuntu))
+            .setPositiveButton("Запустить установщик", (d, w) -> runTask(launchButton, this::launchUbuntuInstaller))
             .show());
     }
 
@@ -260,7 +260,16 @@ public class MainActivity extends Activity {
             "========== УСТАНОВЩИК UBUNTU ARM64 ==========\n" + installer;
     }
 
-    private String launchUbuntuInstaller() throws Exception { return launchUbuntu(); }
+    private String launchUbuntuInstaller() throws Exception {
+        File dir = installPayload();
+        String preflight = runRoot(installerScript(dir.getAbsolutePath(), false), 240);
+        if (!preflight.contains("INSTALLER_KEXEC_TEST_OK")) {
+            throw new IOException("Проверка ARM64-установщика или kexec не прошла. Запуск отменён.\\n" + preflight);
+        }
+        String confirmation = "Проверка kexec пройдена. Запускаю найденный ARM64-установщик.\\n" + preflight;
+        String execution = runRoot(installerScript(dir.getAbsolutePath(), true), 120);
+        return confirmation + "\\n========== ЗАПУСК УСТАНОВЩИКА ==========" + "\\n" + execution;
+    }
 
     private String checkUbuntu() throws Exception {
         File dir = installPayload();
