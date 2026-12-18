@@ -12,7 +12,7 @@ import java.util.regex.*;
 
 public class MainActivity extends Activity {
     private TextView output;
-    private Button checkButton, launchButton;
+    private Button checkButton, launchButton, installerLaunchButton;
     private File payloadDir;
 
     @Override public void onCreate(Bundle state) {
@@ -32,16 +32,18 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Использует уже записанную Ubuntu на USB. Флешку не форматирует и не изменяет.");
+        subtitle.setText("Запуск установленной Ubuntu или ARM64-установщика с USB. Флешка монтируется только для чтения.");
         subtitle.setTextColor(0xFFB8C4D8);
         subtitle.setTextSize(14);
         subtitle.setPadding(0, 8, 0, 18);
         root.addView(subtitle);
 
-        checkButton = makeButton("1. Найти Ubuntu на USB и проверить архитектуру");
-        launchButton = makeButton("2. Запустить Ubuntu через kexec");
+        checkButton = makeButton("1. Проверить Ubuntu и установщик на USB");
+        launchButton = makeButton("2. Запустить установленную Ubuntu");
+        installerLaunchButton = makeButton("3. Запустить установщик Ubuntu ARM64");
         root.addView(checkButton);
         root.addView(launchButton);
+        root.addView(installerLaunchButton);
 
         output = new TextView(this);
         output.setTextColor(0xFFE5E7EB);
@@ -54,12 +56,18 @@ public class MainActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
 
-        checkButton.setOnClickListener(v -> runTask(checkButton, this::checkUbuntu));
+        checkButton.setOnClickListener(v -> runTask(checkButton, this::checkUsb));
         launchButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Запустить найденную Ubuntu?")
+            .setTitle("Запустить установленную Ubuntu?")
             .setMessage("Android будет остановлен. Продолжить только если проверка нашла существующий ARM64 Ubuntu root-раздел на USB.")
             .setNegativeButton("Отмена", (d, w) -> {})
             .setPositiveButton("Запустить Ubuntu", (d, w) -> runTask(launchButton, this::launchUbuntu))
+            .show());
+        installerLaunchButton.setOnClickListener(v -> new AlertDialog.Builder(this)
+            .setTitle("Запустить установщик Ubuntu ARM64?")
+            .setMessage("Планшет загрузит kernel и initrd с USB через kexec. Android остановится. Запуск возможен только для ARM64-носителя и только если kexec примет ядро. Совместимость оборудования установщика ещё не подтверждена. Само приложение флешку и внутреннюю память не изменяет; действия внутри установщика зависят от выбранного вами диска.")
+            .setNegativeButton("Отмена", (d, w) -> {})
+            .setPositiveButton("Запустить установщик", (d, w) -> runTask(installerLaunchButton, this::launchUbuntuInstaller))
             .show());
     }
 
@@ -86,6 +94,7 @@ public class MainActivity extends Activity {
     private void setButtons(boolean enabled) {
         checkButton.setEnabled(enabled);
         launchButton.setEnabled(enabled);
+        installerLaunchButton.setEnabled(enabled);
     }
 
     private File installPayload() throws Exception {
@@ -195,6 +204,64 @@ public class MainActivity extends Activity {
             "echo '=== KEXEC LOAD/UNLOAD TEST ==='; CMDLINE=\"console=tty0 root=$FOUND rootfstype=ext4 rootwait rw loglevel=7\"; " +
             "\"$KEXEC\" -l \"$P/Image\" --initrd=\"$P/initramfs.cpio.gzdata\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
             "\"$KEXEC\" -u; echo KEXEC_TEST_OK\n";
+    }
+
+
+    private String installerScript(String dir, boolean execute) {
+        String finish;
+        if (execute) {
+            finish = "\"$KEXEC\" -l \"$KERNEL\" --initrd=\"$INITRD\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
+                "sync; echo '=== EXECUTING UBUNTU INSTALLER: ANDROID WILL STOP ==='; \"$KEXEC\" -e\n";
+        } else {
+            finish = "echo '=== KEXEC INSTALLER PRE-FLIGHT ==='; " +
+                "\"$KEXEC\" -l \"$KERNEL\" --initrd=\"$INITRD\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
+                "\"$KEXEC\" -u; echo INSTALLER_KEXEC_TEST_OK\n";
+        }
+
+        return commonChecks(dir) +
+            "MNT=/data/local/tmp/k55-linux/installer-mnt; mkdir -p \"$MNT\"; " +
+            "KERNEL=/data/local/tmp/k55-linux/installer-vmlinuz; INITRD=/data/local/tmp/k55-linux/installer-initrd; FOUND=0; " +
+            "echo '=== SEARCH ARM64 UBUNTU INSTALLER (READ ONLY) ==='; " +
+            "for PART in /dev/block/sda[0-9]* /dev/sda[0-9]*; do " +
+            "[ -b \"$PART\" ] || continue; " +
+            "for TYPE in iso9660 vfat ext4; do OPT=ro; [ \"$TYPE\" = ext4 ] && OPT=ro,noload; " +
+            "if mount -t \"$TYPE\" -o \"$OPT\" \"$PART\" \"$MNT\" 2>/dev/null; then " +
+            "if [ -e \"$MNT/EFI/BOOT/BOOTX64.EFI\" ] && [ ! -e \"$MNT/EFI/BOOT/BOOTAA64.EFI\" ]; then " +
+            "echo 'X86_64_UBUNTU_INSTALL_MEDIA: AMD64 installer cannot run on this ARM64 tablet'; fi; " +
+            "if [ -e \"$MNT/EFI/BOOT/BOOTAA64.EFI\" ] && [ -s \"$MNT/casper/vmlinuz\" ] && [ -s \"$MNT/casper/initrd\" ]; then " +
+            "cp \"$MNT/casper/vmlinuz\" \"$KERNEL\"; cp \"$MNT/casper/initrd\" \"$INITRD\"; " +
+            "CFG=''; for C in boot/grub/grub.cfg grub/grub.cfg EFI/BOOT/grub.cfg; do " +
+            "if [ -s \"$MNT/$C\" ]; then CFG=\"$MNT/$C\"; break; fi; done; " +
+            "KLINE=''; if [ -n \"$CFG\" ]; then KLINE=$(grep -m1 -E '^[[:space:]]*linux(efi)?[[:space:]]+.*vmlinuz' \"$CFG\" 2>/dev/null || true); fi; " +
+            "ARGS=$(printf '%s\\n' \"$KLINE\" | sed -E 's/^[[:space:]]*linux(efi)?[[:space:]]+[^[:space:]]+[[:space:]]*//'); " +
+            "[ -n \"$ARGS\" ] || ARGS='boot=casper'; " +
+            "case \" $ARGS \" in *' boot=casper '*) ;; *) ARGS=\"boot=casper $ARGS\";; esac; " +
+            "case \" $ARGS \" in *' ip='*) ;; *) ARGS=\"$ARGS ip=dhcp\";; esac; " +
+            "printf '%s\\n' \"$ARGS\" > /data/local/tmp/k55-linux/installer-cmdline.txt; " +
+            "FOUND=1; echo \"ARM64_INSTALLER_FILES_FOUND on $PART\"; fi; " +
+            "umount \"$MNT\"; fi; " +
+            "done; [ \"$FOUND\" = 1 ] && break; done; " +
+            "test \"$FOUND\" = 1 || { echo 'NO_BOOTABLE_ARM64_INSTALLER_FOUND (expected BOOTAA64.EFI, casper/vmlinuz and casper/initrd)'; exit 43; }; " +
+            "MAGIC=$(od -An -tx1 -j56 -N4 \"$KERNEL\" 2>/dev/null | tr -d ' \\n'); " +
+            "test \"$MAGIC\" = '41524d64' || { echo \"INSTALLER_KERNEL_NOT_ARM64_IMAGE_MAGIC=$MAGIC\"; exit 44; }; " +
+            "CMDLINE=$(cat /data/local/tmp/k55-linux/installer-cmdline.txt); " +
+            "case \" $CMDLINE \" in *' console='*) ;; *) CMDLINE=\"$CMDLINE console=tty0\";; esac; " +
+            "echo 'ARM64 installer kernel and initrd copied to Android temporary storage; USB remains read-only.'; " +
+            "echo \"INSTALLER_CMDLINE=$CMDLINE\"; " + finish;
+    }
+
+    private String checkUsb() throws Exception {
+        File dir = installPayload();
+        String rootfs = runRoot(scanScript(dir.getAbsolutePath()), 180);
+        String installer = runRoot(installerScript(dir.getAbsolutePath(), false), 240);
+        return "Встроенные компоненты проверены по SHA-256. USB не изменяется.\n\n" +
+            "========== УСТАНОВЛЕННАЯ UBUNTU ==========\n" + rootfs + "\n" +
+            "========== УСТАНОВЩИК UBUNTU ARM64 ==========\n" + installer;
+    }
+
+    private String launchUbuntuInstaller() throws Exception {
+        File dir = installPayload();
+        return runRoot(installerScript(dir.getAbsolutePath(), true), 180);
     }
 
     private String checkUbuntu() throws Exception {
