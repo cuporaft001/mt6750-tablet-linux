@@ -94,6 +94,8 @@ jobs:
           tar -xzf alpine-minirootfs.tar.gz -C rootfs
           test -x rootfs/bin/busybox
           test -e rootfs/sbin/init
+          rootfs/bin/busybox --list | grep -qx switch_root
+          rootfs/bin/busybox --list | grep -qx mdev
           printf 'k55-linux\n' > rootfs/etc/hostname
           mkdir -p rootfs/root rootfs/proc rootfs/sys rootfs/dev rootfs/run rootfs/mnt
           cat > rootfs/init <<'INIT'
@@ -169,7 +171,7 @@ jobs:
           } > "$ASSETS/BUILD-INFO.txt"
           cd "$ASSETS"
           sha256sum Image board.dtb initramfs.cpio.gz linux-usb.img.gz kexec > SHA256SUMS.txt
-          cd ../../../../../../..
+          cd "$GITHUB_WORKSPACE"
           ls -lh android-launcher/app/src/main/assets/linux
           gzip -t android-launcher/app/src/main/assets/linux/initramfs.cpio.gz
           gzip -t android-launcher/app/src/main/assets/linux/linux-usb.img.gz
