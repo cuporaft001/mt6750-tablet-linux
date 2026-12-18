@@ -8,10 +8,11 @@ import android.widget.*;
 import java.io.*;
 import java.security.MessageDigest;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.*;
 
 public class MainActivity extends Activity {
     private TextView output;
-    private Button checkButton, prepareButton, launchButton;
+    private Button checkButton, launchButton;
     private File payloadDir;
 
     @Override public void onCreate(Bundle state) {
@@ -24,51 +25,41 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(0xFF0B1220);
 
         TextView title = new TextView(this);
-        title.setText("K55 Linux Boot");
+        title.setText("K55 Ubuntu USB Boot");
         title.setTextColor(0xFFFFFFFF);
         title.setTextSize(25);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Встроенные ARM64 kernel + Alpine Linux. Запуск через kexec, без прошивки внутренних разделов.");
+        subtitle.setText("Использует уже записанную Ubuntu на USB. Флешку не форматирует и не изменяет.");
         subtitle.setTextColor(0xFFB8C4D8);
         subtitle.setTextSize(14);
         subtitle.setPadding(0, 8, 0, 18);
         root.addView(subtitle);
 
-        checkButton = makeButton("1. Проверить планшет и kexec");
-        prepareButton = makeButton("2. Установить Linux на USB (стирает USB)");
-        launchButton = makeButton("3. Перезагрузиться в Linux");
+        checkButton = makeButton("1. Найти Ubuntu на USB и проверить архитектуру");
+        launchButton = makeButton("2. Запустить Ubuntu через kexec");
         root.addView(checkButton);
-        root.addView(prepareButton);
         root.addView(launchButton);
 
         output = new TextView(this);
         output.setTextColor(0xFFE5E7EB);
         output.setTextSize(13);
         output.setTypeface(Typeface.MONOSPACE);
-        output.setText("Сначала запусти проверку. Внутренние boot/recovery-разделы приложение не изменяет.");
+        output.setText("Флешка не будет перезаписываться. Сначала выполни проверку.");
         output.setPadding(0, 18, 0, 0);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(output);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
 
-        checkButton.setOnClickListener(v -> runTask(checkButton, this::checkDevice));
-        prepareButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Стереть USB-накопитель?")
-            .setMessage("Будет полностью перезаписан только съёмный USB-диск /dev/block/sda. Все файлы на нём, включая текущий Ubuntu ISO, будут удалены. Внутренняя память планшета не затрагивается.")
-            .setNegativeButton("Отмена", (d, w) -> {})
-            .setPositiveButton("Стереть и установить Linux", (d, w) ->
-                runTask(prepareButton, this::prepareUsb))
-            .show());
+        checkButton.setOnClickListener(v -> runTask(checkButton, this::checkUbuntu));
         launchButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Запустить Linux?")
-            .setMessage("Android будет остановлен, и управление перейдёт ARM64-ядру через kexec. Для возврата в Android понадобится аппаратная перезагрузка.")
+            .setTitle("Запустить найденную Ubuntu?")
+            .setMessage("Android будет остановлен. Продолжить только если проверка нашла существующий ARM64 Ubuntu root-раздел на USB.")
             .setNegativeButton("Отмена", (d, w) -> {})
-            .setPositiveButton("Загрузить Linux", (d, w) ->
-                runTask(launchButton, this::launchLinux))
+            .setPositiveButton("Запустить Ubuntu", (d, w) -> runTask(launchButton, this::launchUbuntu))
             .show());
     }
 
@@ -94,14 +85,13 @@ public class MainActivity extends Activity {
 
     private void setButtons(boolean enabled) {
         checkButton.setEnabled(enabled);
-        prepareButton.setEnabled(enabled);
         launchButton.setEnabled(enabled);
     }
 
     private File installPayload() throws Exception {
         payloadDir = new File(getFilesDir(), "linux-payload");
         if (!payloadDir.exists() && !payloadDir.mkdirs()) throw new IOException("Не удалось создать каталог payload");
-        String[] names = {"Image", "board.dtb", "initramfs.cpio.gzdata", "linux-usb.img.gzdata", "kexec", "BUILD-INFO.txt", "SHA256SUMS.txt", "KEXEC-LICENSE.txt"};
+        String[] names = {"Image", "board.dtb", "initramfs.cpio.gzdata", "kexec", "BUILD-INFO.txt", "SHA256SUMS.txt", "KEXEC-LICENSE.txt"};
         for (String name : names) {
             File dest = new File(payloadDir, name);
             try (InputStream in = getAssets().open("linux/" + name);
@@ -127,7 +117,7 @@ public class MainActivity extends Activity {
                 if (parts.length == 2) sums.put(parts[1].trim().replaceFirst("^\\*", ""), parts[0]);
             }
         }
-        String[] required = {"Image", "board.dtb", "initramfs.cpio.gzdata", "linux-usb.img.gzdata", "kexec"};
+        String[] required = {"Image", "board.dtb", "initramfs.cpio.gzdata", "kexec"};
         for (String name : required) {
             String expected = sums.get(name);
             if (expected == null) throw new IOException("Нет SHA256 для " + name);
@@ -160,7 +150,7 @@ public class MainActivity extends Activity {
         }
         if (p.isAlive()) {
             p.destroy();
-            return "Тайм-аут root-команды.\n" + bytes.toString("UTF-8");
+            return "Код возврата: TIMEOUT\n" + bytes.toString("UTF-8");
         }
         while (in.available() > 0) {
             int n = in.read(buffer);
@@ -171,45 +161,69 @@ public class MainActivity extends Activity {
 
     private String commonChecks(String dir) {
         String source = q(dir);
-        return "set -eu\n" +
-            "SRC=" + source + "\nSTAGE=/data/local/tmp/k55-linux\nmkdir -p \"$STAGE\"\n" +
-            "for f in Image board.dtb initramfs.cpio.gzdata kexec linux-usb.img.gzdata; do cp \"$SRC/$f\" \"$STAGE/$f\"; done\n" +
+        return "set -eu\nSRC=" + source + "\nSTAGE=/data/local/tmp/k55-linux\nmkdir -p \"$STAGE\"\n" +
+            "for f in Image board.dtb initramfs.cpio.gzdata kexec; do cp \"$SRC/$f\" \"$STAGE/$f\"; done\n" +
             "chmod 700 \"$STAGE/kexec\"\nP=\"$STAGE\"\nKEXEC=\"$P/kexec\"\n" +
-            "echo '=== ROOT ==='; id\n" +
-            "test \"$(id -u)\" = 0 || { echo 'ROOT_REQUIRED'; exit 20; }\n" +
+            "echo '=== ROOT ==='; id; test \"$(id -u)\" = 0 || { echo ROOT_REQUIRED; exit 20; }\n" +
             "echo '=== DEVICE ==='; echo BOARD=$(getprop ro.product.board); echo MODEL=$(getprop ro.product.model); echo KERNEL=$(uname -a)\n" +
-            "BOARD=$(getprop ro.product.board); case \"$BOARD\" in *k55v1_64*) ;; *) echo 'WRONG_BOARD: expected k55v1_64'; exit 21;; esac\n" +
-            "COMPAT=$(tr '\\000' '\\n' </proc/device-tree/compatible 2>/dev/null || true); echo \"$COMPAT\"; echo \"$COMPAT\" | grep -q 'mediatek,MT6755' || { echo 'WRONG_DEVICE_TREE_COMPATIBLE'; exit 22; }\n" +
-            "echo '=== EMBEDDED FILES ==='; for f in Image board.dtb initramfs.cpio.gzdata linux-usb.img.gzdata kexec; do test -s \"$P/$f\" || { echo MISSING:$f; exit 23; }; done\n" +
-            "echo '=== HOST KEXEC CONFIG ==='; CFG=''; if [ -r /proc/config.gz ]; then CFG=$(gzip -dc /proc/config.gz 2>/dev/null || true); elif [ -r /proc/config ]; then CFG=$(cat /proc/config); fi; echo \"$CFG\" | grep -E '^CONFIG_KEXEC(_FILE)?=y$' || echo 'CONFIG_NOT_EXPOSED_OR_DISABLED (runtime load test follows)'\n" +
-            "echo '=== USB DEVICE ==='; test -b /dev/block/sda || test -b /dev/sda || { echo 'USB_DISK_NOT_FOUND'; exit 24; }; test \"$(cat /sys/block/sda/removable 2>/dev/null || echo 0)\" = 1 || { echo 'sda_is_not_removable'; exit 25; }; SECTORS=$(cat /sys/block/sda/size); echo \"sda sectors=$SECTORS removable=1\"; test \"$SECTORS\" -ge 524288 || { echo 'USB_TOO_SMALL (need at least 256 MiB)'; exit 26; }\n" +
-            "echo '=== KEXEC LOAD/UNLOAD TEST ==='; CMDLINE='console=tty0 root=/dev/sda rootfstype=ext4 rootwait rw init=/init loglevel=7'; \"$KEXEC\" -l \"$P/Image\" --initrd=\"$P/initramfs.cpio.gzdata\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; \"$KEXEC\" -u; echo 'KEXEC_TEST_OK'\n";
+            "BOARD=$(getprop ro.product.board); case \"$BOARD\" in *k55v1_64*) ;; *) echo WRONG_BOARD_expected_k55v1_64; exit 21;; esac\n" +
+            "COMPAT=$(tr '\\000' '\\n' </proc/device-tree/compatible 2>/dev/null || true); echo \"$COMPAT\"; echo \"$COMPAT\" | grep -q 'mediatek,MT6755' || { echo WRONG_DEVICE_TREE_COMPATIBLE; exit 22; }\n" +
+            "for f in Image board.dtb initramfs.cpio.gzdata kexec; do test -s \"$P/$f\" || { echo MISSING:$f; exit 23; }; done\n" +
+            "echo '=== USB DEVICE ==='; test -b /dev/block/sda || test -b /dev/sda || { echo USB_DISK_NOT_FOUND; exit 24; }; " +
+            "test \"$(cat /sys/block/sda/removable 2>/dev/null || echo 0)\" = 1 || { echo sda_is_not_removable; exit 25; }; " +
+            "echo 'Removable USB detected; no writes will be performed.'\n";
     }
 
-    private String checkDevice() throws Exception {
-        File dir = installPayload();
-        return "Встроенные файлы проверены по SHA-256.\nКаталог: " + dir.getAbsolutePath() +
-            "\nImage: " + new File(dir, "Image").length() + " bytes\nUSB-образ (gzip): " +
-            new File(dir, "linux-usb.img.gzdata").length() + " bytes\n\n" +
-            runRoot(commonChecks(dir.getAbsolutePath()), 180);
+    private String scanScript(String dir) {
+        return commonChecks(dir) +
+            "MNT=/data/local/tmp/k55-linux/scan; mkdir -p \"$MNT\"; FOUND=''; " +
+            "echo '=== SCAN EXISTING USB PARTITIONS (READ ONLY) ==='; " +
+            "for PART in /dev/block/sda[0-9]* /dev/sda[0-9]*; do " +
+            "[ -b \"$PART\" ] || continue; " +
+            "if mount -t ext4 -o ro,noload \"$PART\" \"$MNT\" 2>/dev/null; then " +
+            "INIT=$(readlink -f \"$MNT/sbin/init\" 2>/dev/null || echo \"$MNT/sbin/init\"); " +
+            "if [ -f \"$INIT\" ]; then MACH=$(od -An -tu2 -j18 -N2 \"$INIT\" 2>/dev/null | tr -d ' '); " +
+            "if [ \"$MACH\" = 183 ]; then echo \"ARM64_UBUNTU_ROOT=$PART\"; FOUND=$PART; umount \"$MNT\"; break; " +
+            "else echo \"NON_ARM64_ROOT=$PART ELF_MACHINE=$MACH\"; fi; fi; umount \"$MNT\"; fi; done; " +
+            "if [ -z \"$FOUND\" ]; then " +
+            "for PART in /dev/block/sda[0-9]* /dev/sda[0-9]*; do [ -b \"$PART\" ] || continue; " +
+            "for TYPE in vfat iso9660; do if mount -t \"$TYPE\" -o ro \"$PART\" \"$MNT\" 2>/dev/null; then " +
+            "if [ -e \"$MNT/EFI/BOOT/BOOTX64.EFI\" ]; then echo 'X86_64_UBUNTU_INSTALL_MEDIA detected (not bootable on this ARM64 tablet)'; fi; " +
+            "if [ -e \"$MNT/EFI/BOOT/BOOTAA64.EFI\" ]; then echo 'ARM64_UBUNTU_INSTALL_MEDIA detected; this is installer media, not an installed root filesystem'; fi; " +
+            "umount \"$MNT\"; fi; done; done; " +
+            "echo 'NO_ARM64_EXT4_ROOT_FOUND'; exit 41; fi\n" +
+            "echo '=== KEXEC LOAD/UNLOAD TEST ==='; CMDLINE=\"console=tty0 root=$FOUND rootfstype=ext4 rootwait rw loglevel=7\"; " +
+            "\"$KEXEC\" -l \"$P/Image\" --initrd=\"$P/initramfs.cpio.gzdata\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
+            "\"$KEXEC\" -u; echo KEXEC_TEST_OK\n";
     }
 
-    private String prepareUsb() throws Exception {
+    private String checkUbuntu() throws Exception {
         File dir = installPayload();
+        return "Встроенные компоненты проверены по SHA-256.\nФлешка используется только для чтения.\n" +
+            runRoot(scanScript(dir.getAbsolutePath()), 180);
+    }
+
+    private String findRootPartition(String output) throws Exception {
+        Matcher m = Pattern.compile("ARM64_UBUNTU_ROOT=(/dev/(?:block/)?sda[0-9]+)").matcher(output);
+        if (!m.find()) throw new IOException("Не найден существующий ARM64 Ubuntu root-раздел. Проверь архитектуру и разметку флешки.\n" + output);
+        return m.group(1);
+    }
+
+    private String launchUbuntu() throws Exception {
+        File dir = installPayload();
+        String scan = runRoot(scanScript(dir.getAbsolutePath()), 180);
+        if (!scan.contains("KEXEC_TEST_OK")) throw new IOException("Проверка kexec или Ubuntu не прошла. Запуск отменён.\n" + scan);
+        String part = findRootPartition(scan);
         String script = commonChecks(dir.getAbsolutePath()) +
-            "echo '=== UNMOUNT USB ==='; DEV=/dev/block/sda; [ -b \"$DEV\" ] || DEV=/dev/sda; " +
-            "for m in $(awk '$1 ~ /sda/ {print $2}' /proc/mounts); do umount \"$m\" || { echo 'USB_UNMOUNT_FAILED'; exit 30; }; done\n" +
-            "echo '=== VERIFY IMAGE ARCHIVE ==='; gzip -t \"$P/linux-usb.img.gzdata\"\n" +
-            "echo '=== WRITE LINUX IMAGE TO REMOVABLE USB ONLY ==='; gzip -dc \"$P/linux-usb.img.gzdata\" | dd of=\"$DEV\" bs=4M conv=fsync; sync\n" +
-            "echo '=== VERIFY EXT4 SUPERBLOCK ==='; MAGIC=$(dd if=\"$DEV\" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \\n'); echo \"ext4_magic=$MAGIC\"; test \"$MAGIC\" = '53ef' || { echo 'USB_VERIFY_FAILED'; exit 31; }; echo 'USB_READY';\n";
-        return runRoot(script, 900);
-    }
-
-    private String launchLinux() throws Exception {
-        File dir = installPayload();
-        String script = commonChecks(dir.getAbsolutePath()) +
-            "DEV=/dev/block/sda; [ -b \"$DEV\" ] || DEV=/dev/sda; MAGIC=$(dd if=\"$DEV\" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \\n'); test \"$MAGIC\" = '53ef' || { echo 'USB_IMAGE_NOT_PREPARED'; exit 40; }\n" +
-            "echo '=== LOADING KERNEL ==='; CMDLINE='console=tty0 root=/dev/sda rootfstype=ext4 rootwait rw init=/init loglevel=7'; \"$KEXEC\" -l \"$P/Image\" --initrd=\"$P/initramfs.cpio.gzdata\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; sync; echo '=== EXECUTING KEXEC: ANDROID WILL STOP ==='; \"$KEXEC\" -e\n";
+            "ROOTPART=" + q(part) + "\n" +
+            "echo '=== FINAL READ-ONLY ROOT CHECK ==='; MNT=/data/local/tmp/k55-linux/final; mkdir -p \"$MNT\"; " +
+            "mount -t ext4 -o ro,noload \"$ROOTPART\" \"$MNT\"; INIT=$(readlink -f \"$MNT/sbin/init\"); " +
+            "MACH=$(od -An -tu2 -j18 -N2 \"$INIT\" | tr -d ' '); umount \"$MNT\"; " +
+            "test \"$MACH\" = 183 || { echo ROOT_ARCH_CHANGED; exit 42; }\n" +
+            "echo '=== LOADING K55 KERNEL WITH EXISTING UBUNTU ROOT ==='; " +
+            "CMDLINE=\"console=tty0 root=$ROOTPART rootfstype=ext4 rootwait rw loglevel=7\"; " +
+            "\"$KEXEC\" -l \"$P/Image\" --initrd=\"$P/initramfs.cpio.gzdata\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
+            "sync; echo '=== EXECUTING KEXEC: ANDROID WILL STOP ==='; \"$KEXEC\" -e\n";
         return runRoot(script, 120);
     }
 }
