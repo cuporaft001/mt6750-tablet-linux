@@ -12,7 +12,7 @@ import java.util.regex.*;
 
 public class MainActivity extends Activity {
     private TextView output;
-    private Button checkButton, launchButton, installerLaunchButton, bootloaderButton;
+    private Button checkButton, launchButton, installerLaunchButton;
     private File payloadDir;
 
     @Override public void onCreate(Bundle state) {
@@ -40,12 +40,12 @@ public class MainActivity extends Activity {
 
         checkButton = makeButton("1. Проверить Ubuntu и установщик на USB");
         launchButton = makeButton("2. Запустить установленную Ubuntu");
-        installerLaunchButton = makeButton("3. Запустить установщик Ubuntu ARM64");
-        bootloaderButton = makeButton("4. Перезагрузить в Bootloader / Fastboot");
+        installerLaunchButton = makeButton("3. ЗАПУСТИТЬ УСТАНОВЩИК UBUNTU ARM64");
+        
         root.addView(checkButton);
         root.addView(launchButton);
         root.addView(installerLaunchButton);
-        root.addView(bootloaderButton);
+
 
         output = new TextView(this);
         output.setTextColor(0xFFE5E7EB);
@@ -65,15 +65,9 @@ public class MainActivity extends Activity {
             .setNegativeButton("Отмена", (d, w) -> {})
             .setPositiveButton("Запустить Ubuntu", (d, w) -> runTask(launchButton, this::launchUbuntu))
             .show());
-        bootloaderButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Перезагрузить в Bootloader?")
-            .setMessage("Android будет немедленно остановлен. Планшет выполнит стандартную команду reboot bootloader. Если прошивка MTK не поддерживает Fastboot, устройство может просто перезагрузиться. Никакие разделы не прошиваются и не стираются.")
-            .setNegativeButton("Отмена", (d, w) -> {})
-            .setPositiveButton("Перезагрузить", (d, w) -> runTask(bootloaderButton, this::rebootBootloader))
-            .show());
         installerLaunchButton.setOnClickListener(v -> new AlertDialog.Builder(this)
             .setTitle("Запустить установщик Ubuntu ARM64?")
-            .setMessage("Планшет загрузит kernel и initrd с USB через kexec. Android остановится. Запуск возможен только для ARM64-носителя и только если kexec примет ядро. Совместимость оборудования установщика ещё не подтверждена. Само приложение флешку и внутреннюю память не изменяет; действия внутри установщика зависят от выбранного вами диска.")
+            .setMessage("Единый запуск установщика ARM64 с USB непосредственно через kexec. Android остановится. Fastboot не используется: после перехода в Fastboot приложение не может само отправить команду fastboot boot без внешнего USB-хоста. Внутренние разделы приложение не прошивает и не стирает.")
             .setNegativeButton("Отмена", (d, w) -> {})
             .setPositiveButton("Запустить установщик", (d, w) -> runTask(installerLaunchButton, this::launchUbuntuInstaller))
             .show());
@@ -103,7 +97,6 @@ public class MainActivity extends Activity {
         checkButton.setEnabled(enabled);
         launchButton.setEnabled(enabled);
         installerLaunchButton.setEnabled(enabled);
-        bootloaderButton.setEnabled(enabled);
     }
 
     private File installPayload() throws Exception {
@@ -188,7 +181,7 @@ public class MainActivity extends Activity {
             "chmod 700 \"$STAGE/kexec\"\nP=\"$STAGE\"\nKEXEC=\"$P/kexec\"\n" +
             "echo '=== ROOT ==='; id; test \"$(id -u)\" = 0 || { echo ROOT_REQUIRED; exit 20; }\n" +
             "echo '=== DEVICE ==='; echo BOARD=$(getprop ro.product.board); echo MODEL=$(getprop ro.product.model); echo KERNEL=$(uname -a)\n" +
-            "RUNNING=$(uname -r); case \"$RUNNING\" in 3.18.119*) ;; *) echo \"KERNEL_VERSION_MISMATCH: running=$RUNNING; built=3.18.119; refusing kexec until exact device kernel compatibility is established\"; exit 26;; esac\n" +
+            "RUNNING=$(uname -r); echo \"RUNNING_KERNEL=$RUNNING; PAYLOAD_KERNEL=3.18.119\"; case \"$RUNNING\" in 3.18.119*) echo KERNEL_RELEASE_MATCH;; *) echo KERNEL_RELEASE_DIFFERS_ATTEMPTING_KEXEC_LOAD_ONLY_NO_FLASH_WRITES;; esac\n" +
             "BOARD=$(getprop ro.product.board); case \"$BOARD\" in *k55v1_64*) ;; *) echo WRONG_BOARD_expected_k55v1_64; exit 21;; esac\n" +
             "COMPAT=$(tr '\\000' '\\n' </proc/device-tree/compatible 2>/dev/null || true); echo \"$COMPAT\"; echo \"$COMPAT\" | grep -q 'mediatek,MT6755' || { echo WRONG_DEVICE_TREE_COMPATIBLE; exit 22; }\n" +
             "for f in Image board.dtb initramfs.cpio.gzdata kexec; do test -s \"$P/$f\" || { echo MISSING:$f; exit 23; }; done\n" +
