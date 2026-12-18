@@ -157,24 +157,28 @@ public class MainActivity extends Activity {
         Process p = new ProcessBuilder("su", "-c", script).redirectErrorStream(true).start();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         InputStream in = p.getInputStream();
-        byte[] buffer = new byte[8192];
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
-        while (p.isAlive() && System.nanoTime() < deadline) {
-            while (in.available() > 0) {
-                int n = in.read(buffer);
-                if (n > 0) bytes.write(buffer, 0, n);
-            }
-            Thread.sleep(100);
-        }
-        if (p.isAlive()) {
+        Thread reader = new Thread(() -> {
+            try {
+                byte[] buffer = new byte[8192]; int n;
+                while ((n = in.read(buffer)) != -1) {
+                    synchronized (bytes) { bytes.write(buffer, 0, n); }
+                }
+            } catch (IOException ignored) { }
+        }, "root-output-reader");
+        reader.start();
+        boolean finished = p.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+        if (!finished) {
             p.destroy();
-            return "Код возврата: TIMEOUT\n" + bytes.toString("UTF-8");
+            if (p.isAlive()) p.destroyForcibly();
+            reader.join(1500);
+            return "ROOT_COMMAND_STATUS=TIMEOUT\\n" + readCaptured(bytes);
         }
-        while (in.available() > 0) {
-            int n = in.read(buffer);
-            if (n > 0) bytes.write(buffer, 0, n);
-        }
-        return "Код возврата: " + p.exitValue() + "\n" + bytes.toString("UTF-8");
+        reader.join(1500);
+        return "ROOT_COMMAND_EXIT=" + p.exitValue() + "\\n" + readCaptured(bytes);
+    }
+
+    private String readCaptured(ByteArrayOutputStream bytes) throws Exception {
+        synchronized (bytes) { return bytes.toString("UTF-8"); }
     }
 
     private String commonChecks(String dir) {
@@ -271,8 +275,9 @@ public class MainActivity extends Activity {
     private String launchUbuntuInstaller() throws Exception {
         File dir = installPayload();
         String preflight = runRoot(installerScript(dir.getAbsolutePath(), false), 240);
-        if (!preflight.contains("INSTALLER_KEXEC_TEST_OK")) {
-            throw new IOException("Проверка загрузки установщика не прошла. Запуск отменён.\\n" + preflight);
+        if (!preflight.contains("ROOT_COMMAND_EXIT=0") || !preflight.contains("INSTALLER_KEXEC_TEST_OK")) {
+            return "ЗАПУСК ОТМЕНЁН: предварительная проверка не пройдена.\\n" +
+                "Полный вывод root/kexec приведён ниже; приложение не аварийно завершается.\\n\\n" + preflight;
         }
         return runRoot(installerScript(dir.getAbsolutePath(), true), 180);
     }
