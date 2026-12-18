@@ -83,7 +83,7 @@ jobs:
         working-directory: kernel
         run: |
           set -euxo pipefail
-          make HOSTCFLAGS=-fcommon KCFLAGS="-Wno-error -Idrivers/misc/mediatek/base/power/mt6755 -Idrivers/misc/mediatek/base/power/ppm_v1/src/mach/mt6755 -Idrivers/mmc/host/mediatek/mt6755 -Idrivers/misc/mediatek/cmdq/v2/mt6755 -Idrivers/misc/mediatek/ext_disp/mt6755 -Idrivers/misc/mediatek/m4u/mt6755 -Idrivers/misc/mediatek/mu3phy/mt6755" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 Image.gz dtbs
+          make HOSTCFLAGS=-fcommon KCFLAGS="-Wno-error -Idrivers/misc/mediatek/base/power/mt6755 -Idrivers/misc/mediatek/base/power/ppm_v1/src/mach/mt6755 -Idrivers/mmc/host/mediatek/mt6755 -Idrivers/misc/mediatek/cmdq/v2/mt6755 -Idrivers/misc/mediatek/ext_disp/mt6755 -Idrivers/misc/mediatek/m4u/mt6755 -Idrivers/misc/mediatek/mu3phy/mt6755 -Idrivers/misc/mediatek/mu3phy" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 Image.gz dtbs
           test -s arch/arm64/boot/Image.gz
           test -s arch/arm64/boot/dts/k55v1_64_bsp.dtb
 
