@@ -243,7 +243,7 @@ public class MainActivity extends Activity {
             "done; [ \"$FOUND\" = 1 ] && break; done; " +
             "test \"$FOUND\" = 1 || { echo 'NO_BOOTABLE_ARM64_INSTALLER_FOUND (expected BOOTAA64.EFI, casper/vmlinuz and casper/initrd)'; exit 43; }; " +
             "MAGIC=$(od -An -tx1 -j56 -N4 \"$KERNEL\" 2>/dev/null | tr -d ' \\n'); " +
-            "case \"$MAGIC\" in 41524d64|cd238281|1f8b08??) ;; *) echo \"INSTALLER_KERNEL_FORMAT_UNSUPPORTED=$MAGIC\"; exit 44;; esac; " +
+            "echo \"Installer kernel header offset 56: $MAGIC; kexec-tools will validate the actual ARM64 image format\"; " +
             "CMDLINE=$(cat /data/local/tmp/k55-linux/installer-cmdline.txt); " +
             "case \" $CMDLINE \" in *' console='*) ;; *) CMDLINE=\"$CMDLINE console=tty0\";; esac; " +
             "echo 'ARM64 installer kernel and initrd copied to Android temporary storage; USB remains read-only.'; " +
