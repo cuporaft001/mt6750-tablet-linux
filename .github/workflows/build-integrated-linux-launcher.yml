@@ -174,8 +174,8 @@ jobs:
           sha256sum Image board.dtb initramfs.cpio.gzdata linux-usb.img.gzdata kexec > SHA256SUMS.txt
           cd "$GITHUB_WORKSPACE"
           ls -lh android-launcher/app/src/main/assets/linux
-          gzip -t android-launcher/app/src/main/assets/linux/initramfs.cpio.gz
-          gzip -t android-launcher/app/src/main/assets/linux/linux-usb.img.gz
+          gzip -t android-launcher/app/src/main/assets/linux/initramfs.cpio.gzdata
+          gzip -t android-launcher/app/src/main/assets/linux/linux-usb.img.gzdata
           sudo e2fsck -fn kernel-artifacts/linux-usb.img
           test "$(dd if=kernel-artifacts/linux-usb.img bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "53ef"
 
