@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
         output.setTextColor(0xFFE5E7EB);
         output.setTextSize(13);
         output.setTypeface(Typeface.MONOSPACE);
-        output.setText("На USB нужен ARM64-носитель Ubuntu с EFI/BOOT/BOOTAA64.EFI и casper/vmlinuz + casper/initrd. Установка на внутренний накопитель выполняется отдельно установщиком.");
+        output.setText("На USB нужен ARM64-носитель Ubuntu с casper/initrd. Запуск выполняется на встроенном K55 kernel 3.18.119 и DTB планшета; совместимость initrd требует проверки.");
         output.setPadding(0, 18, 0, 0);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(output);
@@ -175,7 +175,9 @@ public class MainActivity extends Activity {
             "chmod 700 \"$STAGE/kexec\"\nP=\"$STAGE\"\nKEXEC=\"$P/kexec\"\n" +
             "echo '=== ROOT ==='; id; test \"$(id -u)\" = 0 || { echo ROOT_REQUIRED; exit 20; }\n" +
             "echo '=== DEVICE ==='; echo BOARD=$(getprop ro.product.board); echo MODEL=$(getprop ro.product.model); echo KERNEL=$(uname -a)\n" +
-            "RUNNING=$(uname -r); echo \"RUNNING_KERNEL=$RUNNING; PAYLOAD_KERNEL=3.18.119\"; case \"$RUNNING\" in 3.18.119*) echo KERNEL_RELEASE_MATCH;; *) echo KERNEL_RELEASE_DIFFERS_ATTEMPTING_KEXEC_LOAD_ONLY_NO_FLASH_WRITES;; esac\n" +
+            "RUNNING=$(uname -r); echo \"RUNNING_KERNEL=$RUNNING; PAYLOAD_KERNEL=3.18.119\"; case \"$RUNNING\" in 3.18.119*) echo KERNEL_RELEASE_MATCH;; *) echo KERNEL_RELEASE_DIFFERS_KEXEC_REQUIRED;; esac; " +
+            "echo \"=== RUNNING KERNEL KEXEC CONFIG ===\"; KCFG=UNKNOWN; if [ -r /proc/config.gz ]; then KCFG=$(zcat /proc/config.gz 2>/dev/null | grep -E \"^CONFIG_KEXEC(=|_FILE=)\" | tr \"\\n\" \" \" || true); elif [ -r \"/boot/config-$RUNNING\" ]; then KCFG=$(grep -E \"^CONFIG_KEXEC(=|_FILE=)\" \"/boot/config-$RUNNING\" | tr \"\\n\" \" \" || true); fi; if [ -n \"$KCFG\" ]; then echo \"$KCFG\"; else echo KEXEC_CONFIG_NOT_EXPOSED; fi; " +
+            "if grep -q \"^CONFIG_KEXEC=y\" /proc/config.gz 2>/dev/null; then echo RUNNING_KERNEL_CONFIG_KEXEC_ENABLED; elif [ \"$KCFG\" = UNKNOWN ]; then echo RUNNING_KERNEL_KEXEC_SUPPORT_UNCONFIRMED; else echo RUNNING_KERNEL_KEXEC_CONFIG_NOT_CONFIRMED; fi\n"
             "BOARD=$(getprop ro.product.board); case \"$BOARD\" in *k55v1_64*) ;; *) echo WRONG_BOARD_expected_k55v1_64; exit 21;; esac\n" +
             "COMPAT=$(tr '\\000' '\\n' </proc/device-tree/compatible 2>/dev/null || true); echo \"$COMPAT\"; echo \"$COMPAT\" | grep -q 'mediatek,MT6755' || { echo WRONG_DEVICE_TREE_COMPATIBLE; exit 22; }\n" +
             "for f in Image board.dtb initramfs.cpio.gzdata kexec; do test -s \"$P/$f\" || { echo MISSING:$f; exit 23; }; done\n" +
@@ -211,57 +213,28 @@ public class MainActivity extends Activity {
     private String installerScript(String dir, boolean execute) {
         String finish;
         if (execute) {
-            finish = "mkdir -p \"$P/kexec-tmp\"; chmod 700 \"$P/kexec-tmp\"; " +
-                "export TMPDIR=\"$P/kexec-tmp\" TMP=\"$P/kexec-tmp\" TEMP=\"$P/kexec-tmp\"; " +
-                "touch \"$TMPDIR/.write-test\" || { echo KEXEC_TEMP_DIR_NOT_WRITABLE; exit 51; }; rm -f \"$TMPDIR/.write-test\"; " +
-                "echo \"KEXEC_TMPDIR=$TMPDIR\"; " +
-                "\"$KEXEC\" -l \"$KERNEL\" --initrd=\"$INITRD\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
-                "sync; echo '=== EXECUTING UBUNTU INSTALLER: ANDROID WILL STOP ==='; \"$KEXEC\" -e\n";
+            finish = "\"$KEXEC\" -l \"$P/Image\" --initrd=\"$INITRD\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
+                "sync; echo '=== EXECUTING UBUNTU INITRD ON K55 KERNEL: ANDROID WILL STOP ==='; \"$KEXEC\" -e\\n";
         } else {
-            finish = "mkdir -p \"$P/kexec-tmp\"; chmod 700 \"$P/kexec-tmp\"; " +
-                "export TMPDIR=\"$P/kexec-tmp\" TMP=\"$P/kexec-tmp\" TEMP=\"$P/kexec-tmp\"; " +
-                "touch \"$TMPDIR/.write-test\" || { echo KEXEC_TEMP_DIR_NOT_WRITABLE; exit 51; }; rm -f \"$TMPDIR/.write-test\"; " +
-                "echo \"KEXEC_TMPDIR=$TMPDIR\"; ls -ld \"$TMPDIR\"; " +
-                "echo '=== KEXEC INSTALLER PRE-FLIGHT ==='; " +
-                "\"$KEXEC\" -l \"$KERNEL\" --initrd=\"$INITRD\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
-                "\"$KEXEC\" -u; echo INSTALLER_KEXEC_TEST_OK\n";
+            finish = "echo '=== KEXEC PRE-FLIGHT: K55 IMAGE + K55 DTB + UBUNTU INITRD ==='; " +
+                "\"$KEXEC\" -l \"$P/Image\" --initrd=\"$INITRD\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
+                "\"$KEXEC\" -u; echo INSTALLER_KEXEC_TEST_OK\\n";
         }
-
         return commonChecks(dir) +
-            "MNT=/data/local/tmp/k55-linux/installer-mnt; mkdir -p \"$MNT\"; " +
-            "KERNEL=/data/local/tmp/k55-linux/installer-vmlinuz; INITRD=/data/local/tmp/k55-linux/installer-initrd; FOUND=0; ARM64_EFI_SEEN=0; X64_EFI_SEEN=0; " +
-            "echo '=== SEARCH ARM64 UBUNTU INSTALLER ACROSS ALL USB PARTITIONS (READ ONLY) ==='; " +
+            "MNT=/data/local/tmp/k55-linux/installer-mnt; mkdir -p \"$MNT\"; INITRD=/data/local/tmp/k55-linux/installer-initrd; FOUND=0; " +
+            "echo '=== FIND UBUNTU CASPER INITRD ON USB (READ ONLY) ==='; " +
             "for PART in /dev/block/sda[0-9]* /dev/sda[0-9]*; do [ -b \"$PART\" ] || continue; " +
-            "for TYPE in vfat iso9660; do if mount -t \"$TYPE\" -o ro \"$PART\" \"$MNT\" 2>/dev/null; then " +
-            "[ -e \"$MNT/EFI/BOOT/BOOTAA64.EFI\" ] && ARM64_EFI_SEEN=1; " +
-            "[ -e \"$MNT/EFI/BOOT/BOOTX64.EFI\" ] && X64_EFI_SEEN=1; umount \"$MNT\"; fi; done; done; " +
-            "echo \"ARM64_EFI_SEEN=$ARM64_EFI_SEEN X64_EFI_SEEN=$X64_EFI_SEEN\"; " +
-            "for PART in /dev/block/sda[0-9]* /dev/sda[0-9]*; do " +
-            "[ -b \"$PART\" ] || continue; " +
             "for TYPE in iso9660 vfat ext4; do OPT=ro; [ \"$TYPE\" = ext4 ] && OPT=ro,noload; " +
             "if mount -t \"$TYPE\" -o \"$OPT\" \"$PART\" \"$MNT\" 2>/dev/null; then " +
-            "if [ -e \"$MNT/EFI/BOOT/BOOTX64.EFI\" ] && [ ! -e \"$MNT/EFI/BOOT/BOOTAA64.EFI\" ]; then " +
-            "echo 'X86_64_UBUNTU_INSTALL_MEDIA: AMD64 installer cannot run on this ARM64 tablet'; fi; " +
-            "if [ -s \"$MNT/casper/vmlinuz\" ] && [ -s \"$MNT/casper/initrd\" ]; then " +
-            "cp \"$MNT/casper/vmlinuz\" \"$KERNEL\"; cp \"$MNT/casper/initrd\" \"$INITRD\"; " +
-            "CFG=''; for C in boot/grub/grub.cfg grub/grub.cfg EFI/BOOT/grub.cfg; do " +
-            "if [ -s \"$MNT/$C\" ]; then CFG=\"$MNT/$C\"; break; fi; done; " +
-            "KLINE=''; if [ -n \"$CFG\" ]; then KLINE=$(grep -m1 -E '^[[:space:]]*linux(efi)?[[:space:]]+.*vmlinuz' \"$CFG\" 2>/dev/null || true); fi; " +
-            "ARGS=$(printf '%s\\n' \"$KLINE\" | sed -E 's/^[[:space:]]*linux(efi)?[[:space:]]+[^[:space:]]+[[:space:]]*//'); " +
-            "[ -n \"$ARGS\" ] || ARGS='boot=casper'; " +
-            "case \" $ARGS \" in *' boot=casper '*) ;; *) ARGS=\"boot=casper $ARGS\";; esac; " +
-            "case \" $ARGS \" in *' ip='*) ;; *) ARGS=\"$ARGS ip=dhcp\";; esac; " +
-            "printf '%s\\n' \"$ARGS\" > /data/local/tmp/k55-linux/installer-cmdline.txt; " +
-            "FOUND=1; echo \"ARM64_INSTALLER_FILES_FOUND on $PART\"; fi; " +
-            "umount \"$MNT\"; fi; " +
-            "done; [ \"$FOUND\" = 1 ] && break; done; " +
-            "test \"$ARM64_EFI_SEEN\" = 1 || { if [ \"$X64_EFI_SEEN\" = 1 ]; then echo 'X86_64_UBUNTU_INSTALL_MEDIA: AMD64 EFI loader found, ARM64 loader missing'; else echo 'ARM64_EFI_LOADER_NOT_FOUND'; fi; exit 43; }; " +
-            "test \"$FOUND\" = 1 || { echo 'ARM64_EFI_FOUND_BUT_CASPER_KERNEL_OR_INITRD_MISSING'; exit 43; }; " +
-            "MAGIC=$(od -An -tx1 -j56 -N4 \"$KERNEL\" 2>/dev/null | tr -d ' \\n'); " +
-            "echo \"Installer kernel header offset 56: $MAGIC; kexec-tools will validate the actual ARM64 image format\"; " +
-            "CMDLINE=$(cat /data/local/tmp/k55-linux/installer-cmdline.txt); " +
-            "case \" $CMDLINE \" in *' console='*) ;; *) CMDLINE=\"$CMDLINE console=tty0\";; esac; " +
-            "echo 'ARM64 installer kernel and initrd copied to Android temporary storage; USB remains read-only.'; " +
+            "if [ -s \"$MNT/casper/initrd\" ]; then cp \"$MNT/casper/initrd\" \"$INITRD\"; " +
+            "FOUND=1; echo \"UBUNTU_CASPER_INITRD_FOUND on $PART\"; umount \"$MNT\"; break; fi; " +
+            "umount \"$MNT\"; fi; done; [ \"$FOUND\" = 1 ] && break; done; " +
+            "test \"$FOUND\" = 1 || { echo UBUNTU_CASPER_INITRD_NOT_FOUND; exit 43; }; " +
+            "test -s \"$P/Image\" && test -s \"$P/board.dtb\" || { echo K55_KERNEL_OR_DTB_MISSING; exit 44; }; " +
+            "echo 'KERNEL_SOURCE=embedded_K55_Image_3.18.119'; echo 'DTB_SOURCE=embedded_k55v1_64_bsp.dtb'; " +
+            "echo 'CASPER_VMLINUZ_IGNORED=1 (generic installer kernel is not used)'; " +
+            "echo '=== UBUNTU INITRD AND K55 KERNEL COMPATIBILITY IS NOT YET HARDWARE-VALIDATED ==='; " +
+            "CMDLINE='boot=casper rootwait ro console=tty0 loglevel=7'; " +
             "echo \"INSTALLER_CMDLINE=$CMDLINE\"; " + finish;
     }
 
