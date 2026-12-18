@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    name: Build ARM64 kernel, Alpine USB image and APK
+    name: Build ARM64 kernel, Ubuntu USB boot initramfs and APK
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
@@ -83,7 +83,7 @@ jobs:
           file arch/arm64/boot/Image arch/arm64/boot/dts/k55v1_64_bsp.dtb
           dtc -I dtb -O dts arch/arm64/boot/dts/k55v1_64_bsp.dtb 2>/dev/null | grep -m1 -E 'compatible = .*mediatek,MT6755'
 
-      - name: Build Alpine ARM64 root filesystem and initramfs
+      - name: Build ARM64 rescue initramfs for existing Ubuntu USB root
         run: |
           set -euxo pipefail
           mkdir -p build/rootfs build/initramfs kernel-artifacts
@@ -93,12 +93,10 @@ jobs:
           sha256sum -c alpine-minirootfs-3.25.0-aarch64.tar.gz.sha256
           tar -xzf alpine-minirootfs-3.25.0-aarch64.tar.gz -C rootfs
           test -x rootfs/bin/busybox
-          test -e rootfs/sbin/init
           file rootfs/bin/busybox | grep -qi 'ARM aarch64'
           strings rootfs/bin/busybox | grep -Fxq 'switch_root'
           strings rootfs/bin/busybox | grep -Fxq 'mdev'
-          printf 'k55-linux\n' > rootfs/etc/hostname
-          mkdir -p rootfs/root rootfs/proc rootfs/sys rootfs/dev rootfs/run rootfs/mnt
+          mkdir -p rootfs/root rootfs/proc rootfs/sys rootfs/dev rootfs/run rootfs/newroot
           cat > rootfs/init <<'INIT'
           #!/bin/sh
           export PATH=/sbin:/bin:/usr/sbin:/usr/bin
@@ -107,39 +105,40 @@ jobs:
           mount -t proc proc /proc 2>/dev/null || true
           mount -t sysfs sysfs /sys 2>/dev/null || true
           mdev -s 2>/dev/null || true
-          echo "[K55] waiting for USB root disk..."
+          ROOTDEV="$(sed -n 's/.*root=\\([^ ]*\\).*/\\1/p' /proc/cmdline)"
+          if [ -z "$ROOTDEV" ]; then
+            echo "[K55] root= device missing from kernel command line"
+            exec /bin/sh
+          fi
+          echo "[K55] waiting for existing Ubuntu root $ROOTDEV ..."
           n=0
-          while [ ! -b /dev/sda ] && [ "$n" -lt 30 ]; do
+          while [ ! -b "$ROOTDEV" ] && [ "$n" -lt 45 ]; do
+            mdev -s 2>/dev/null || true
             sleep 1
             n=$((n+1))
           done
-          if [ -b /dev/sda ]; then
-            if mount -t ext4 -o rw /dev/sda /newroot 2>/dev/null; then
-              if [ -x /newroot/sbin/init ]; then
-                mount --move /dev /newroot/dev 2>/dev/null || true
-                mount --move /proc /newroot/proc 2>/dev/null || true
-                mount --move /sys /newroot/sys 2>/dev/null || true
-                exec switch_root /newroot /sbin/init
-              fi
+          if [ -b "$ROOTDEV" ] && mount -t ext4 -o rw "$ROOTDEV" /newroot 2>/dev/null; then
+            if [ -x /newroot/sbin/init ]; then
+              mount --move /dev /newroot/dev 2>/dev/null || true
+              mount --move /proc /newroot/proc 2>/dev/null || true
+              mount --move /sys /newroot/sys 2>/dev/null || true
+              exec switch_root /newroot /sbin/init
             fi
+            umount /newroot
           fi
-          echo "[K55] USB root filesystem not found; entering rescue shell."
+          echo "[K55] existing root partition could not be mounted as an ext4 Linux root."
+          echo "[K55] No USB data was changed. Rescue shell:"
           exec /bin/sh
           INIT
           chmod 0755 rootfs/init
-          truncate -s 256M ../kernel-artifacts/linux-usb.img
-          sudo mkfs.ext4 -F -m 0 -L K55ROOTFS -d rootfs ../kernel-artifacts/linux-usb.img
-          sudo e2fsck -fn ../kernel-artifacts/linux-usb.img
           cp -a rootfs/. initramfs/
           chmod 0755 initramfs/init
           cd initramfs
           find . -print0 | cpio --null -o --format=newc | gzip -9 > ../../kernel-artifacts/initramfs.cpio.gz
           cd ../..
-          gzip -9 -c kernel-artifacts/linux-usb.img > kernel-artifacts/linux-usb.img.gz
           gzip -t kernel-artifacts/initramfs.cpio.gz
-          gzip -t kernel-artifacts/linux-usb.img.gz
           test -s kernel-artifacts/initramfs.cpio.gz
-          test -s kernel-artifacts/linux-usb.img.gz
+          file kernel-artifacts/initramfs.cpio.gz
 
       - name: Add pinned Android ARM64 kexec helper and licenses
         run: |
@@ -158,26 +157,21 @@ jobs:
           cp kernel/arch/arm64/boot/Image "$ASSETS/Image"
           cp kernel/arch/arm64/boot/dts/k55v1_64_bsp.dtb "$ASSETS/board.dtb"
           cp kernel-artifacts/initramfs.cpio.gz "$ASSETS/initramfs.cpio.gzdata"
-          cp kernel-artifacts/linux-usb.img.gz "$ASSETS/linux-usb.img.gzdata"
           {
             echo "Device target: k55v1_64 / MT6755 compatible"
             echo "Kernel source: Vgdn1942/android_kernel_mt6755_3.18.119"
             echo "Kernel commit: 2b9237953a86a145cd801d85fdde92d656275ca8"
             echo "Defconfig: k55v1_64_bsp_defconfig"
-            echo "Root filesystem: Alpine Linux 3.25.0 aarch64 minirootfs"
+            echo "Initramfs: Alpine BusyBox rescue environment only; root filesystem is existing Ubuntu on USB"
             echo "Boot method: kexec from the running Android kernel"
-            echo "USB target: removable /dev/block/sda, raw ext4 filesystem"
+            echo "USB target: existing ARM64 Ubuntu ext4 root partition; read-only detection, no formatting or writes"
             echo "Internal boot/recovery partitions: not written"
             echo "Hardware validation: not yet performed on the physical tablet"
           } > "$ASSETS/BUILD-INFO.txt"
           cd "$ASSETS"
-          sha256sum Image board.dtb initramfs.cpio.gzdata linux-usb.img.gzdata kexec > SHA256SUMS.txt
           cd "$GITHUB_WORKSPACE"
           ls -lh android-launcher/app/src/main/assets/linux
           gzip -t android-launcher/app/src/main/assets/linux/initramfs.cpio.gzdata
-          gzip -t android-launcher/app/src/main/assets/linux/linux-usb.img.gzdata
-          sudo e2fsck -fn kernel-artifacts/linux-usb.img
-          test "$(dd if=kernel-artifacts/linux-usb.img bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "53ef"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -228,7 +222,6 @@ jobs:
           unzip -l "$APK" | grep 'assets/linux/Image$'
           unzip -l "$APK" | grep 'assets/linux/board.dtb$'
           unzip -l "$APK" | grep 'assets/linux/initramfs.cpio.gzdata$'
-          unzip -l "$APK" | grep 'assets/linux/linux-usb.img.gzdata$'
           unzip -l "$APK" | grep 'assets/linux/kexec$'
           unzip -p "$APK" assets/linux/SHA256SUMS.txt > /tmp/embedded-SHA256SUMS.txt
           while read -r hash name; do
