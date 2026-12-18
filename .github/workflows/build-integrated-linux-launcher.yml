@@ -157,19 +157,47 @@ jobs:
       - name: Build patched static ARM64 kexec-tools for Android armv8l
         run: |
           set -euxo pipefail
-          # Restrict every preconfigured Ubuntu deb822 source stanza to amd64.
+          # Keep all runner-provided Ubuntu repositories native-only, regardless of layout.
           sudo python3 - <<'PY'
           from pathlib import Path
-          p = Path("/etc/apt/sources.list.d/ubuntu.sources")
-          if not p.exists():
-              raise SystemExit("Expected runner deb822 source file is missing")
-          text = p.read_text()
-          stanzas = []
-          for stanza in text.strip().split("\n\n"):
-              lines = [line for line in stanza.splitlines() if not line.startswith("Architectures:")]
-              lines.append("Architectures: amd64")
-              stanzas.append("\n".join(lines))
-          p.write_text("\n\n".join(stanzas) + "\n")
+          import re
+          root = Path("/etc/apt")
+          files = [root / "sources.list", *sorted((root / "sources.list.d").glob("*"))]
+          changed = 0
+          for p in files:
+              if not p.is_file() or p.suffix not in ("", ".list", ".sources"):
+                  continue
+              text = p.read_text()
+              if p.suffix == ".sources":
+                  stanzas = []
+                  for stanza in re.split(r"\n\s*\n", text.strip()):
+                      lines = [line for line in stanza.splitlines()
+                               if not line.lower().startswith("architectures:")]
+                      lines.append("Architectures: amd64")
+                      stanzas.append("\n".join(lines))
+                  updated = "\n\n".join(stanzas) + "\n"
+              else:
+                  updated_lines = []
+                  for line in text.splitlines():
+                      m = re.match(r"^(\s*deb(?:-src)?\s+)(.*)$", line)
+                      if not m or line.lstrip().startswith("#"):
+                          updated_lines.append(line)
+                          continue
+                      rest = m.group(2)
+                      if rest.startswith("["):
+                          end = rest.find("]")
+                          if end < 0:
+                              raise SystemExit(f"Malformed APT source in {p}: {line}")
+                          opts = rest[1:end]
+                          opts = re.sub(r"\barch=[^\s]+", "", opts).strip()
+                          updated_lines.append(m.group(1) + "[" + (opts + " " if opts else "") + "arch=amd64] " + rest[end+1:].lstrip())
+                      else:
+                          updated_lines.append(m.group(1) + "[arch=amd64] " + rest)
+                  updated = "\n".join(updated_lines) + "\n"
+              if updated != text:
+                  p.write_text(updated)
+                  changed += 1
+          print(f"Restricted {changed} APT source file(s) to amd64")
           PY
           sudo dpkg --add-architecture arm64
           echo "deb [arch=arm64] http://ports.ubuntu.com/ jammy main universe" | sudo tee /etc/apt/sources.list.d/arm64-ports.list
