@@ -50,20 +50,16 @@ This is a development goal, **not a confirmed capability**. The tablet has a Med
 The project discussed during initial research is [pminervini/linux-mt6750-tablet](https://github.com/pminervini/linux-mt6750-tablet). Its documented target is board `k50v1`; this tablet reports `k55v1_64` as its board property and `mediatek,MT6755` in its device tree. Board compatibility has **not** been established. Do not flash its artifacts on this tablet.
 
 
-## Integrated Android / USB boot prototype
+## Integrated Android / Ubuntu USB boot prototype
 
-The `.github/workflows/build-integrated-linux-launcher.yml` workflow builds an APK containing the K55 ARM64 kernel Image, reference K55 DTB, Alpine ARM64 initramfs, a raw ext4 USB root filesystem image, and an ARM64 Android `kexec` helper.
+The Android launcher uses the Ubuntu installation already present on the external USB drive. It does not format, repartition, or write to USB. It scans existing USB partitions read-only and accepts only an ext4 root filesystem whose `/sbin/init` is an AArch64 ELF binary. It then uses the K55 ARM64 kernel and a small rescue initramfs to switch_root into that existing Ubuntu partition.
 
-The app:
-- verifies its embedded files with SHA-256;
-- checks root access, board property `k55v1_64`, device-tree compatible `mediatek,MT6755`, removable USB storage and a real kexec load/unload test;
-- can write the Alpine ext4 image to removable `/dev/block/sda` after a separate destructive-operation confirmation;
-- can load the K55 kernel and initramfs with kexec.
+Important architecture limitation: the tablet is AArch64. An Ubuntu AMD64/x86_64 installer USB (including media containing `BOOTX64.EFI`) cannot boot natively on this tablet. The app detects and reports that case rather than trying to overwrite or boot it. An installed ARM64 Ubuntu root filesystem on an ext4 USB partition is required by this prototype.
 
-This route does **not** unlock or write the Android bootloader, and it does not write internal `boot`, `recovery`, preloader, LK, NVRAM/NVDATA, or RPMB partitions. The running Android kernel must already support kexec; when the runtime test fails, the app stops before erasing the USB drive.
+The Alpine minirootfs is used only as a temporary BusyBox-based initramfs environment; it is not installed to USB and is not the final operating system. The app checks root, board identity, kexec load/unload, and the existing Ubuntu root partition before attempting launch. Internal Android boot/recovery partitions and USB contents are not modified by the preparation/check stage.
 
-The package is still experimental. The reference DTB and display/touch/network drivers have not been validated on the physical tablet. The initial root filesystem is a minimal Alpine ARM64 system, not an Ubuntu desktop. The USB preparation step completely erases the selected removable USB disk.
-
+Physical boot, display, touch, Wi-Fi, and other device drivers remain unvalidated on the tablet.
+ 
 ## Current milestone
 
 Milestone 0: capture reliable device facts and determine the exact board / bootloader compatibility. No partition writes are part of this milestone.
