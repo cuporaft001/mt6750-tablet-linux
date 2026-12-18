@@ -157,8 +157,8 @@ jobs:
           ASSETS=android-launcher/app/src/main/assets/linux
           cp kernel/arch/arm64/boot/Image "$ASSETS/Image"
           cp kernel/arch/arm64/boot/dts/k55v1_64_bsp.dtb "$ASSETS/board.dtb"
-          cp kernel-artifacts/initramfs.cpio.gz "$ASSETS/initramfs.cpio.gz"
-          cp kernel-artifacts/linux-usb.img.gz "$ASSETS/linux-usb.img.gz"
+          cp kernel-artifacts/initramfs.cpio.gz "$ASSETS/initramfs.cpio.gzdata"
+          cp kernel-artifacts/linux-usb.img.gz "$ASSETS/linux-usb.img.gzdata"
           {
             echo "Device target: k55v1_64 / MT6755 compatible"
             echo "Kernel source: Vgdn1942/android_kernel_mt6755_3.18.119"
@@ -171,7 +171,7 @@ jobs:
             echo "Hardware validation: not yet performed on the physical tablet"
           } > "$ASSETS/BUILD-INFO.txt"
           cd "$ASSETS"
-          sha256sum Image board.dtb initramfs.cpio.gz linux-usb.img.gz kexec > SHA256SUMS.txt
+          sha256sum Image board.dtb initramfs.cpio.gzdata linux-usb.img.gzdata kexec > SHA256SUMS.txt
           cd "$GITHUB_WORKSPACE"
           ls -lh android-launcher/app/src/main/assets/linux
           gzip -t android-launcher/app/src/main/assets/linux/initramfs.cpio.gz
@@ -227,8 +227,8 @@ jobs:
           unzip -t "$APK"
           unzip -l "$APK" | grep 'assets/linux/Image$'
           unzip -l "$APK" | grep 'assets/linux/board.dtb$'
-          unzip -l "$APK" | grep 'assets/linux/initramfs.cpio.gz$'
-          unzip -l "$APK" | grep 'assets/linux/linux-usb.img.gz$'
+          unzip -l "$APK" | grep 'assets/linux/initramfs.cpio.gzdata$'
+          unzip -l "$APK" | grep 'assets/linux/linux-usb.img.gzdata$'
           unzip -l "$APK" | grep 'assets/linux/kexec$'
           unzip -p "$APK" assets/linux/SHA256SUMS.txt > /tmp/embedded-SHA256SUMS.txt
           while read -r hash name; do
