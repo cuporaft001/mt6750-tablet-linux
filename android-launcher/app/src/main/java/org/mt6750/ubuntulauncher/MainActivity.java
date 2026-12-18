@@ -32,26 +32,26 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Запуск установленной Ubuntu или ARM64-установщика с USB. Флешка монтируется только для чтения.");
+        subtitle.setText("Загрузка встроенного Linux-ядра и уже установленной Ubuntu ARM64 с USB через kexec.");
         subtitle.setTextColor(0xFFB8C4D8);
         subtitle.setTextSize(14);
         subtitle.setPadding(0, 8, 0, 18);
         root.addView(subtitle);
 
-        checkButton = makeButton("1. Проверить Ubuntu и установщик на USB");
-        launchButton = makeButton("2. Запустить установленную Ubuntu");
-        installerLaunchButton = makeButton("3. ЗАПУСТИТЬ УСТАНОВЩИК UBUNTU ARM64");
+        checkButton = makeButton("1. Проверить USB и встроенное ядро");
+        launchButton = makeButton("2. ЗАПУСТИТЬ UBUNTU С USB");
+        installerLaunchButton = launchButton;
         
         root.addView(checkButton);
         root.addView(launchButton);
-        root.addView(installerLaunchButton);
+
 
 
         output = new TextView(this);
         output.setTextColor(0xFFE5E7EB);
         output.setTextSize(13);
         output.setTypeface(Typeface.MONOSPACE);
-        output.setText("Флешка не будет перезаписываться. Сначала выполни проверку.");
+        output.setText("На USB должна быть уже установленная ARM64 Ubuntu на ext4. Встроенный kexec загружает Image + DTB + initramfs.");
         output.setPadding(0, 18, 0, 0);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(output);
@@ -64,12 +64,6 @@ public class MainActivity extends Activity {
             .setMessage("Android будет остановлен. Продолжить только если проверка нашла существующий ARM64 Ubuntu root-раздел на USB.")
             .setNegativeButton("Отмена", (d, w) -> {})
             .setPositiveButton("Запустить Ubuntu", (d, w) -> runTask(launchButton, this::launchUbuntu))
-            .show());
-        installerLaunchButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Запустить установщик Ubuntu ARM64?")
-            .setMessage("Единый запуск установщика ARM64 с USB непосредственно через kexec. Android остановится. Fastboot не используется: после перехода в Fastboot приложение не может само отправить команду fastboot boot без внешнего USB-хоста. Внутренние разделы приложение не прошивает и не стирает.")
-            .setNegativeButton("Отмена", (d, w) -> {})
-            .setPositiveButton("Запустить установщик", (d, w) -> runTask(installerLaunchButton, this::launchUbuntuInstaller))
             .show());
     }
 
@@ -266,15 +260,7 @@ public class MainActivity extends Activity {
             "========== УСТАНОВЩИК UBUNTU ARM64 ==========\n" + installer;
     }
 
-    private String launchUbuntuInstaller() throws Exception {
-        File dir = installPayload();
-        String preflight = runRoot(installerScript(dir.getAbsolutePath(), false), 240);
-        if (!preflight.contains("ROOT_COMMAND_EXIT=0") || !preflight.contains("INSTALLER_KEXEC_TEST_OK")) {
-            return "ЗАПУСК ОТМЕНЁН: предварительная проверка не пройдена.\\n" +
-                "Полный вывод root/kexec приведён ниже; приложение не аварийно завершается.\\n\\n" + preflight;
-        }
-        return runRoot(installerScript(dir.getAbsolutePath(), true), 180);
-    }
+    private String launchUbuntuInstaller() throws Exception { return launchUbuntu(); }
 
     private String checkUbuntu() throws Exception {
         File dir = installPayload();
