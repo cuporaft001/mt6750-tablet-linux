@@ -157,27 +157,19 @@ jobs:
       - name: Build patched static ARM64 kexec-tools for Android armv8l
         run: |
           set -euxo pipefail
-          # Keep the runner's Ubuntu archive/security mirrors amd64-only.
-          # ARM64 packages must come from ports.ubuntu.com, not security.ubuntu.com.
+          # Restrict every preconfigured Ubuntu deb822 source stanza to amd64.
           sudo python3 - <<'PY'
           from pathlib import Path
-          for p in [Path("/etc/apt/sources.list.d/ubuntu.sources")]:
-              if p.exists():
-                  s = p.read_text()
-                  blocks = s.strip().split("\\n\\n")
-                  updated = []
-                  for block in blocks:
-                      if "Architectures:" not in block:
-                          block += "\\nArchitectures: amd64"
-                      else:
-                          lines = []
-                          for line in block.splitlines():
-                              if line.startswith("Architectures:"):
-                                  line = "Architectures: amd64"
-                              lines.append(line)
-                          block = "\\n".join(lines)
-                      updated.append(block)
-                  p.write_text("\\n\\n".join(updated) + "\\n")
+          p = Path("/etc/apt/sources.list.d/ubuntu.sources")
+          if not p.exists():
+              raise SystemExit("Expected runner deb822 source file is missing")
+          text = p.read_text()
+          stanzas = []
+          for stanza in text.strip().split("\n\n"):
+              lines = [line for line in stanza.splitlines() if not line.startswith("Architectures:")]
+              lines.append("Architectures: amd64")
+              stanzas.append("\n".join(lines))
+          p.write_text("\n\n".join(stanzas) + "\n")
           PY
           sudo dpkg --add-architecture arm64
           echo "deb [arch=arm64] http://ports.ubuntu.com/ jammy main universe" | sudo tee /etc/apt/sources.list.d/arm64-ports.list
