@@ -235,6 +235,13 @@ jobs:
           while read -r hash name; do
             unzip -p "$APK" "assets/linux/$name" | sha256sum | grep -q "^$hash "
           done < /tmp/embedded-SHA256SUMS.txt
+          mkdir -p /tmp/k55-apk-check
+          unzip -q "$APK" "assets/linux/*" -d /tmp/k55-apk-check
+          file /tmp/k55-apk-check/assets/linux/kexec | grep -qi "ELF 64-bit.*ARM aarch64"
+          file /tmp/k55-apk-check/assets/linux/Image
+          gzip -t /tmp/k55-apk-check/assets/linux/initramfs.cpio.gzdata
+          dtc -I dtb -O dts /tmp/k55-apk-check/assets/linux/board.dtb 2>/dev/null | grep -m1 -E "compatible = .*mediatek,MT6755"
+          test -s /tmp/k55-apk-check/assets/linux/BUILD-INFO.txt
           file "$APK"
           ls -lh "$APK"
 
