@@ -211,10 +211,18 @@ public class MainActivity extends Activity {
     private String installerScript(String dir, boolean execute) {
         String finish;
         if (execute) {
-            finish = "\"$KEXEC\" -l \"$KERNEL\" --initrd=\"$INITRD\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
+            finish = "mkdir -p \"$P/kexec-tmp\"; chmod 700 \"$P/kexec-tmp\"; " +
+                "export TMPDIR=\"$P/kexec-tmp\" TMP=\"$P/kexec-tmp\" TEMP=\"$P/kexec-tmp\"; " +
+                "touch \"$TMPDIR/.write-test\" || { echo KEXEC_TEMP_DIR_NOT_WRITABLE; exit 51; }; rm -f \"$TMPDIR/.write-test\"; " +
+                "echo \"KEXEC_TMPDIR=$TMPDIR\"; " +
+                "\"$KEXEC\" -l \"$KERNEL\" --initrd=\"$INITRD\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
                 "sync; echo '=== EXECUTING UBUNTU INSTALLER: ANDROID WILL STOP ==='; \"$KEXEC\" -e\n";
         } else {
-            finish = "echo '=== KEXEC INSTALLER PRE-FLIGHT ==='; " +
+            finish = "mkdir -p \"$P/kexec-tmp\"; chmod 700 \"$P/kexec-tmp\"; " +
+                "export TMPDIR=\"$P/kexec-tmp\" TMP=\"$P/kexec-tmp\" TEMP=\"$P/kexec-tmp\"; " +
+                "touch \"$TMPDIR/.write-test\" || { echo KEXEC_TEMP_DIR_NOT_WRITABLE; exit 51; }; rm -f \"$TMPDIR/.write-test\"; " +
+                "echo \"KEXEC_TMPDIR=$TMPDIR\"; ls -ld \"$TMPDIR\"; " +
+                "echo '=== KEXEC INSTALLER PRE-FLIGHT ==='; " +
                 "\"$KEXEC\" -l \"$KERNEL\" --initrd=\"$INITRD\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
                 "\"$KEXEC\" -u; echo INSTALLER_KEXEC_TEST_OK\n";
         }
