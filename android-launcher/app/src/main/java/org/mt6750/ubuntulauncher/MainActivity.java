@@ -261,6 +261,10 @@ public class MainActivity extends Activity {
 
     private String launchUbuntuInstaller() throws Exception {
         File dir = installPayload();
+        String preflight = runRoot(installerScript(dir.getAbsolutePath(), false), 240);
+        if (!preflight.contains("INSTALLER_KEXEC_TEST_OK")) {
+            throw new IOException("Проверка загрузки установщика не прошла. Запуск отменён.\\n" + preflight);
+        }
         return runRoot(installerScript(dir.getAbsolutePath(), true), 180);
     }
 
