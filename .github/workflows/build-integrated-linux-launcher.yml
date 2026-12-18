@@ -171,7 +171,7 @@ jobs:
           p = Path("kexec/arch/arm64/kexec-arm64.c")
           s = p.read_text()
           old = '\t{ "aarch64", KEXEC_ARCH_ARM64 },'
-          new = old + '\\n\\t{ "armv8l", KEXEC_ARCH_ARM64 },'
+          new = old + '\n\t{ "armv8l", KEXEC_ARCH_ARM64 },'
           if s.count(old) != 1:
               raise SystemExit("Expected exactly one AArch64 architecture map entry; source layout changed")
           if '"armv8l", KEXEC_ARCH_ARM64' in s:
