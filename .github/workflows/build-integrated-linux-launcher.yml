@@ -129,7 +129,7 @@ jobs:
             sleep 1
             n=$((n+1))
           done
-          if [ -b "$ROOTDEV" ] && mount -t ext4 -o rw "$ROOTDEV" /newroot 2>/dev/null; then
+          if [ -b "$ROOTDEV" ] && mount -t ext4 -o ro,noload "$ROOTDEV" /newroot 2>/dev/null; then
             if [ -x /newroot/sbin/init ]; then
               mount -o move /dev /newroot/dev 2>/dev/null || true
               mount -o move /proc /newroot/proc 2>/dev/null || true
@@ -246,9 +246,9 @@ jobs:
             echo "Kernel commit: 2b9237953a86a145cd801d85fdde92d656275ca8"
             echo "Defconfig: k55v1_64_bsp_defconfig"
             echo "Initramfs: Alpine BusyBox rescue environment only; root filesystem is existing Ubuntu on USB"
-            echo "Boot method: kexec from the running Android kernel"
-            echo "USB target: existing ARM64 Ubuntu ext4 root partition; read-only detection, no formatting or writes"
-            echo "Internal boot/recovery partitions: not written"
+            echo "Boot method: kexec payload retained for future boot-chain work; launch disabled after stock-kernel ENOSYS"
+            echo "USB target: existing ARM64 Ubuntu ext4 root partition; initramfs mounts it read-only with journal replay disabled"
+            echo "Internal boot/recovery partitions: not written; kexec launch is disabled in this diagnostic build"
             echo "Hardware validation: not yet performed on the physical tablet"
           } > "$ASSETS/BUILD-INFO.txt"
           cd "$ASSETS"
