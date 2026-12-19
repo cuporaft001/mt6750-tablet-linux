@@ -39,11 +39,12 @@ public class MainActivity extends Activity {
         root.addView(subtitle);
 
         checkButton = makeButton("1. Проверить USB и встроенное ядро");
-        launchButton = makeButton("2. ЗАПУСТИТЬ UBUNTU С USB");
+        launchButton = makeButton("2. Запуск заблокирован: kexec недоступен");
         installerLaunchButton = launchButton;
         
         root.addView(checkButton);
         root.addView(launchButton);
+        launchButton.setEnabled(false);
 
 
 
@@ -59,12 +60,7 @@ public class MainActivity extends Activity {
         setContentView(root);
 
         checkButton.setOnClickListener(v -> runTask(checkButton, this::checkUsb));
-        launchButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Запустить установщик Ubuntu ARM64?")
-            .setMessage("Приложение попробует загрузить ядро и initrd установочного носителя через kexec. Android будет остановлен. Совместимость установщика с MT6755 не гарантирована. Не начинайте установку на внутренний накопитель, пока не проверите выбранный диск и резервные копии.")
-            .setNegativeButton("Отмена", (d, w) -> {})
-            .setPositiveButton("Запустить установщик", (d, w) -> runTask(launchButton, this::launchUbuntuInstaller))
-            .show());
+        // Launch is intentionally disabled: stock 3.18.79 returned ENOSYS for kexec_load.
     }
 
     private Button makeButton(String text) {
@@ -89,7 +85,7 @@ public class MainActivity extends Activity {
 
     private void setButtons(boolean enabled) {
         checkButton.setEnabled(enabled);
-        launchButton.setEnabled(enabled);
+        launchButton.setEnabled(false);
         installerLaunchButton.setEnabled(enabled);
     }
 
@@ -204,9 +200,8 @@ public class MainActivity extends Activity {
             "if [ -e \"$MNT/EFI/BOOT/BOOTAA64.EFI\" ]; then echo 'ARM64_UBUNTU_INSTALL_MEDIA detected; this is installer media, not an installed root filesystem'; fi; " +
             "umount \"$MNT\"; fi; done; done; " +
             "echo 'NO_ARM64_EXT4_ROOT_FOUND'; exit 41; fi\n" +
-            "echo '=== KEXEC LOAD/UNLOAD TEST ==='; CMDLINE=\"console=tty0 root=$FOUND rootfstype=ext4 rootwait rw loglevel=7\"; " +
-            "\"$KEXEC\" -l \"$P/Image\" --initrd=\"$P/initramfs.cpio.gzdata\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
-            "\"$KEXEC\" -u; echo KEXEC_TEST_OK\n";
+            "echo 'KEXEC_NOT_ATTEMPTED: running Android kernel previously returned ENOSYS'; " +
+            "echo 'USB_SCAN_COMPLETE; no partitions were written'; exit 0\n";
     }
 
 
@@ -241,10 +236,9 @@ public class MainActivity extends Activity {
     private String checkUsb() throws Exception {
         File dir = installPayload();
         String rootfs = runRoot(scanScript(dir.getAbsolutePath()), 180);
-        String installer = runRoot(installerScript(dir.getAbsolutePath(), false), 240);
-        return "Встроенные компоненты проверены по SHA-256. USB не изменяется.\n\n" +
-            "========== УСТАНОВЛЕННАЯ UBUNTU ==========\n" + rootfs + "\n" +
-            "========== УСТАНОВЩИК UBUNTU ARM64 ==========\n" + installer;
+        return "Встроенные компоненты проверены по SHA-256. USB не изменяется.\n" +
+            "Запуск kexec отключён: ядро Android 3.18.79 ранее вернуло ENOSYS.\n" +
+            "========== ПРОВЕРКА USB ==========\n" + rootfs;
     }
 
     private String launchUbuntuInstaller() throws Exception {
