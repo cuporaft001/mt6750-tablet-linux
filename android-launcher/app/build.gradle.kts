@@ -8,7 +8,7 @@ android {
         applicationId = "org.mt6750.ubuntulauncher"
         minSdk = 26
         targetSdk = 28
-        versionCode = 1
-        versionName = "0.1.41"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 }
