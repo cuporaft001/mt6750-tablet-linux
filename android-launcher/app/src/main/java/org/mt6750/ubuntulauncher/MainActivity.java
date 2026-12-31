@@ -15,78 +15,156 @@ public class MainActivity extends Activity {
     private Button checkButton, launchButton, installerLaunchButton;
     private File payloadDir;
 
+    private LinearLayout content;
+    private TextView status;
+    private String currentPage = "Главная";
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(0xFF111827);
-        getWindow().setNavigationBarColor(0xFF111827);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(24, 28, 24, 20);
-        root.setBackgroundColor(0xFF0B1220);
+        getWindow().setStatusBarColor(0xFF101820);
+        getWindow().setNavigationBarColor(0xFF101820);
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setPadding(18, 18, 18, 10);
+        shell.setBackgroundColor(0xFF101820);
 
         TextView title = new TextView(this);
-        title.setText("K55 Ubuntu USB Boot");
+        title.setText("P50 LINUX MANAGER");
         title.setTextColor(0xFFFFFFFF);
-        title.setTextSize(25);
+        title.setTextSize(21);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        root.addView(title);
+        shell.addView(title);
 
-        TextView subtitle = new TextView(this);
-        subtitle.setText("Запуск ARM64-установщика Ubuntu с USB через kexec. Совместимость с MT6755 требует проверки.");
-        subtitle.setTextColor(0xFFB8C4D8);
-        subtitle.setTextSize(14);
-        subtitle.setPadding(0, 8, 0, 18);
-        root.addView(subtitle);
+        status = new TextView(this);
+        status.setText("MT6755 • k55v1_64 • режим READ-ONLY");
+        status.setTextColor(0xFF9FB2C2);
+        status.setTextSize(12);
+        status.setPadding(0, 5, 0, 10);
+        shell.addView(status);
 
-        checkButton = makeButton("1. Проверить USB и встроенное ядро");
-        launchButton = makeButton("2. Запуск заблокирован: kexec недоступен");
-        installerLaunchButton = launchButton;
-        
-        root.addView(checkButton);
-        root.addView(launchButton);
-        launchButton.setEnabled(false);
+        HorizontalScrollView tabs = new HorizontalScrollView(this);
+        LinearLayout tabRow = new LinearLayout(this);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] pages = {"Главная","Устройство","Память","Загрузка","Ubuntu","Журналы","Безопасность"};
+        for (String page : pages) {
+            Button tab = makeButton(page);
+            tab.setTextSize(11);
+            tab.setOnClickListener(v -> showPage(page));
+            tabRow.addView(tab);
+        }
+        tabs.addView(tabRow);
+        shell.addView(tabs);
 
-
-
-        output = new TextView(this);
-        output.setTextColor(0xFFE5E7EB);
-        output.setTextSize(13);
-        output.setTypeface(Typeface.MONOSPACE);
-        output.setText("На USB нужен ARM64-носитель Ubuntu с casper/initrd. Запуск выполняется на встроенном K55 kernel 3.18.119 и DTB планшета; совместимость initrd требует проверки.");
-        output.setPadding(0, 18, 0, 0);
         ScrollView scroll = new ScrollView(this);
-        scroll.addView(output);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(root);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, 12, 0, 16);
+        scroll.addView(content);
+        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(shell);
+        showPage("Главная");
+    }
 
-        checkButton.setOnClickListener(v -> runTask(checkButton, this::checkUsb));
-        // Launch is intentionally disabled: stock 3.18.79 returned ENOSYS for kexec_load.
+    private void card(String heading, String body) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(14, 12, 14, 12);
+        box.setBackgroundColor(0xFF1B2935);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = 10;
+        TextView h = new TextView(this);
+        h.setText(heading);
+        h.setTextColor(0xFF66D9A8);
+        h.setTextSize(16);
+        h.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        box.addView(h);
+        TextView bodyView = new TextView(this);
+        bodyView.setText(body);
+        bodyView.setTextColor(0xFFE2EAF0);
+        bodyView.setTextSize(13);
+        bodyView.setPadding(0, 6, 0, 0);
+        box.addView(bodyView);
+        content.addView(box, lp);
+    }
+
+    private void action(String label, Task task) {
+        Button b = makeButton(label);
+        b.setOnClickListener(v -> runTask(b, task));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = 7;
+        content.addView(b, lp);
+    }
+
+    private void showPage(String page) {
+        currentPage = page;
+        content.removeAllViews();
+        if (page.equals("Главная")) {
+            card("P50 Linux Manager", "Единая панель диагностики и подготовки Ubuntu 26.04 ARM64 для планшета MediaTek MT6755.");
+            card("Платформа", "Плата: k55v1_64\nSoC: MT6755 / Helio P10\nCPU: 8 × Cortex-A53\nGPU: Mali-T860 MP2\nAndroid kernel: 3.18.79\nЦелевое Rescue kernel: 3.18.119");
+            card("Текущий этап", "LK уже передавал управление Rescue-ядру. По expdb после передачи фиксировался ранний тайм-аут. Запуск Ubuntu пока не подтверждён.");
+            action("Проверить root и USB", () -> checkUsb());
+            action("Быстрая диагностика", () -> runRoot("echo '=== ROOT ==='; id; echo '=== DEVICE ==='; getprop ro.product.model; getprop ro.product.board; getprop ro.hardware; echo '=== KERNEL ==='; uname -a; echo '=== MEMORY ==='; grep -E 'MemTotal|MemFree|MemAvailable' /proc/meminfo; echo '=== STORAGE ==='; df -h /data; echo '=== USB ==='; ls -l /sys/bus/usb/devices 2>/dev/null", 90));
+        } else if (page.equals("Устройство")) {
+            card("Аппаратная диагностика", "Сведения читаются непосредственно из Android. Неизвестные параметры не подменяются догадками.");
+            action("Сканировать устройство", () -> runRoot("echo '=== DEVICE ==='; getprop ro.product.model; getprop ro.product.board; getprop ro.hardware; getprop ro.build.version.release; echo '=== KERNEL ==='; uname -a; cat /proc/version; echo '=== CPU ==='; cat /proc/cpuinfo; echo '=== MEMORY ==='; cat /proc/meminfo | head -n 30; echo '=== DISPLAY ==='; getprop | grep -Ei 'lcd|lcm|display|density'; echo '=== USB ==='; ls -l /sys/bus/usb/devices 2>/dev/null; echo '=== BATTERY ==='; dumpsys battery 2>/dev/null", 120));
+            action("Проверить root", () -> runRoot("id; echo '---'; getenforce 2>/dev/null || true; echo '---'; su -c id 2>&1", 30));
+        } else if (page.equals("Память")) {
+            card("eMMC и разделы", "Только чтение. Команды записи в блочные устройства отсутствуют.");
+            action("Прочитать разделы", () -> runRoot("echo '=== BY-NAME ==='; ls -l /dev/block/platform/mtk-msdc.0/11230000.msdc0/by-name 2>/dev/null; echo '=== PARTITIONS ==='; cat /proc/partitions; echo '=== EMMC SIZE ==='; cat /sys/block/mmcblk0/size 2>/dev/null; echo '=== FILESYSTEMS ==='; cat /proc/filesystems", 90));
+            action("Свободное место", () -> runRoot("df -h; echo '=== MOUNTS ==='; mount | head -n 80", 30));
+            card("Резервное копирование", "Разделы ещё не копируются автоматически. Перед любыми будущими изменениями сначала подготовим и проверим резервные копии.");
+        } else if (page.equals("Загрузка")) {
+            card("Boot / Recovery / DTB", "Проверка встроенного Rescue payload и его SHA-256. Никаких прошивок или перезапуска загрузчика.");
+            action("Проверить встроенные образы", () -> {
+                File dir = installPayload();
+                return "PAYLOAD_DIRECTORY=" + dir.getAbsolutePath() + "\n" + runRoot("ls -lh " + q(dir.getAbsolutePath()) + "; sha256sum " + q(dir.getAbsolutePath()) + "/* 2>/dev/null", 60);
+            });
+            action("Показать параметры загрузки", () -> runRoot("echo '=== CMDLINE ==='; cat /proc/cmdline; echo '=== BOOT PROPERTIES ==='; getprop | grep -Ei 'boot|board|hardware|platform|model'; echo '=== DEVICE TREE ==='; tr '\\000' '\\n' </proc/device-tree/compatible 2>/dev/null || true", 45));
+            card("Запуск Rescue", "Пока заблокирован: штатное Android-ядро 3.18.79 вернуло kexec_load: Function not implemented (ENOSYS). Повторный запуск kexec не выполняется.");
+        } else if (page.equals("Ubuntu")) {
+            card("Ubuntu 26.04 ARM64", "Для этого планшета нужен ARM64 rootfs. AMD64/x86_64 установщик не запустится на Cortex-A53.");
+            action("Проверить USB и Ubuntu", () -> checkUbuntu());
+            card("Состояние", "Проверка USB выполняется read-only. Приложение не форматирует флешку, не создаёт разделы и не устанавливает Ubuntu.");
+        } else if (page.equals("Журналы")) {
+            card("Фильтр системных сообщений", "Вместо отправки полного dmesg выводятся только диагностические строки.");
+            action("Ошибки ядра", () -> runRoot("dmesg 2>/dev/null | grep -Ei 'err|fail|mtk|mmc|lcm|drm|gpu|pinctrl|regulator|watchdog|timeout|panic' | tail -n 300", 60));
+            action("Состояние загрузки", () -> runRoot("getprop | grep -Ei 'boot|board|hardware|platform|model'; echo '=== LAST_KMSG / PSTORE ==='; ls -lah /sys/fs/pstore /proc/last_kmsg 2>/dev/null", 45));
+        } else {
+            card("Защита устройства", "По умолчанию READ-ONLY. Приложение не изменяет VPN, сеть, загрузчик, LK, preloader, NVRAM или разделы eMMC.");
+            card("Заблокированные операции", "Нет автоматической прошивки, форматирования, изменения таблицы разделов или запуска kexec. Эти функции нельзя включать до проверки способа восстановления и успешной загрузки ядра.");
+            card("Версия", "P50 Linux Manager 0.2.0\nAndroid 8.1+\nRoot через Magisk нужен для расширенной диагностики.");
+        }
     }
 
     private Button makeButton(String text) {
         Button b = new Button(this);
         b.setText(text);
+        b.setAllCaps(false);
         return b;
     }
 
     private interface Task { String run() throws Exception; }
 
     private void runTask(Button button, Task task) {
-        setButtons(false);
-        output.setText("Выполняется…\n");
+        button.setEnabled(false);
+        status.setText("Выполняется: " + currentPage + " …");
+        output = new TextView(this);
+        output.setTextColor(0xFFE5E7EB);
+        output.setTextSize(12);
+        output.setTypeface(Typeface.MONOSPACE);
+        output.setText("Сбор данных…");
+        content.addView(output);
         new Thread(() -> {
             String result;
             try { result = task.run(); }
             catch (Exception e) { result = "ОШИБКА: " + e.getClass().getSimpleName() + ": " + e.getMessage(); }
             final String text = result;
-            runOnUiThread(() -> { output.setText(text); setButtons(true); });
+            runOnUiThread(() -> {
+                output.setText(text);
+                status.setText("Готово • " + currentPage + " • READ-ONLY");
+                button.setEnabled(true);
+            });
         }).start();
-    }
-
-    private void setButtons(boolean enabled) {
-        checkButton.setEnabled(enabled);
-        launchButton.setEnabled(false);
-        installerLaunchButton.setEnabled(enabled);
     }
 
     private File installPayload() throws Exception {
