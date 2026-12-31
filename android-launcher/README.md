@@ -1,16 +1,22 @@
-# MT6750 Ubuntu Launcher — 0.1-alpha
+# P50 Linux Manager — 0.2.0
 
-Diagnostic Android companion for the MT6750V/C tablet project.
+Single-app Android dashboard for the P50 / MediaTek MT6755 tablet (board `k55v1_64`).
 
-## Current functionality
-- Requests root using `su`.
-- Reports device/kernel details, selected kernel configuration, supported filesystems, kexec availability, USB block devices and Ubuntu ISO mount.
-- Saves a diagnostic report in the app's external-files directory.
+## Interface
+- Главная — project state and quick checks.
+- Устройство — CPU, RAM, display properties, USB and battery diagnostics.
+- Память — eMMC partition map and filesystem information (read-only).
+- Загрузка — embedded payload integrity and boot parameters.
+- Ubuntu — USB scan for an ARM64 Ubuntu root filesystem.
+- Журналы — filtered kernel and boot diagnostics.
+- Безопасность — explicit read-only safety status.
 
-## Safety
-This alpha does **not** write boot, recovery, LK, or eMMC partitions. It does not reboot or invoke kexec. It is not yet a Linux bootloader and does not claim that Ubuntu can boot.
-
-The currently observed Android kernel lacks SquashFS support, while Ubuntu Live uses layered SquashFS files. A safe handoff needs a compatible MT6750 kernel/initramfs and verified boot method first.
+## Current verified limitations
+- The Android 3.18.79 kernel returned `kexec_load: Function not implemented` (ENOSYS); the app therefore does not attempt kexec.
+- LK transfer to the Rescue kernel entry was observed in expdb, but early Linux boot did not reach a confirmed init/shell.
+- Physical Ubuntu boot, display, touch, Wi-Fi, GPU and other drivers remain unvalidated on this tablet.
+- An AMD64 Ubuntu installer cannot run natively on this ARM64 device. The USB scan checks for an ARM64 ext4 root filesystem.
+- No app feature writes to eMMC partitions, formats USB, changes VPN/network settings, or flashes bootloader components.
 
 ## Build
 Requires JDK 17, Android SDK 35, Gradle 8.7 and Android Gradle Plugin 8.6.1.
@@ -20,3 +26,5 @@ gradle assembleDebug
 ```
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`
+
+GitHub Actions builds a debug APK and the integrated K55 payload as separate workflow artifacts. A successful CI build verifies compilation and packaging, not physical boot on the tablet.
