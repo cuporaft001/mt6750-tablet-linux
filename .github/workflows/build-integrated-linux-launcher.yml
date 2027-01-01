@@ -149,6 +149,9 @@ jobs:
             echo "[K55] root= device missing from kernel command line"
             exec /bin/sh
           fi
+          case "$ROOTDEV" in
+            /dev/block/*) ROOTDEV="/dev/${ROOTDEV##*/}" ;;
+          esac
           echo "[K55] waiting for existing Ubuntu root $ROOTDEV ..."
           n=0
           while [ ! -b "$ROOTDEV" ] && [ "$n" -lt 45 ]; do
@@ -156,7 +159,7 @@ jobs:
             sleep 1
             n=$((n+1))
           done
-          if [ -b "$ROOTDEV" ] && mount -t ext4 -o ro,noload "$ROOTDEV" /newroot 2>/dev/null; then
+          if [ -b "$ROOTDEV" ] && mount -t ext4 -o rw "$ROOTDEV" /newroot; then
             if [ -x /newroot/sbin/init ]; then
               mount -o move /dev /newroot/dev 2>/dev/null || true
               mount -o move /proc /newroot/proc 2>/dev/null || true
@@ -274,7 +277,7 @@ jobs:
             echo "Defconfig: k55v1_64_bsp_defconfig"
             echo "Initramfs: Alpine BusyBox rescue environment only; root filesystem is existing Ubuntu on USB"
             echo "Boot method: kexec payload retained for future boot-chain work; launch disabled after stock-kernel ENOSYS"
-            echo "USB target: existing ARM64 Ubuntu ext4 root partition; initramfs mounts it read-only with journal replay disabled"
+            echo "USB target: existing ARM64 Ubuntu ext4 root partition; scanning is read-only, boot-time root mount is read-write with normal journal replay"
             echo "Internal boot/recovery partitions: not written; kexec launch is disabled in this diagnostic build"
             echo "Hardware validation: not yet performed on the physical tablet"
           } > "$ASSETS/BUILD-INFO.txt"

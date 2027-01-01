@@ -4,9 +4,11 @@ Target: P50 / MT6755 / board `k55v1_64`, Android 8.1, stock kernel 3.18.79.
 
 ## Source fixes in this revision
 - USB scan checks the whole removable disk and its partition nodes, not only numbered partitions.
-- Ubuntu root detection checks the ELF64 AArch64 systemd binary inside the mounted filesystem. It no longer resolves an absolute guest `/sbin/init` symlink in Android's host root.
+- Ubuntu root detection checks the ELF64 AArch64 systemd binary inside the mounted filesystem. It does not resolve an absolute guest `/sbin/init` symlink in Android's host root.
 - Installer-media detection reports ARM64 EFI, x86_64 EFI, Casper squashfs, and Casper initrd separately from an installed Ubuntu root filesystem.
-- Root/installer scan remains read-only. No format, partition creation, or block-device writes are performed.
+- Root/installer detection is read-only and does not format, partition, or write to the USB drive.
+- At boot time, the initramfs translates Android's `/dev/block/sdaN` path to the Linux device node `/dev/sdaN`.
+- The actual Ubuntu root is mounted read-write with normal ext4 journal handling when the boot handoff runs; this is distinct from the read-only detection phase.
 - Kexec load/unload is only a preflight. The app does not execute a handoff while P50 early-kernel boot remains unvalidated.
 
 ## CI output
@@ -18,6 +20,7 @@ The stock Android kernel returned `kexec_load: Function not implemented` (ENOSYS
 ## Safety contract
 - Build and package only; do not flash any eMMC partition.
 - Do not write to USB during detection or validation.
+- The installed USB Ubuntu filesystem is mounted read-write only during an explicitly invoked Linux boot; ext4 may replay its journal at that point.
 - Do not execute kexec from Android 3.18.79.
 - Do not change VPN, network, bootloader, LK, preloader, NVRAM/NVDATA, or RPMB.
 - Treat a successful GitHub build as compile/package validation only, never as proof of physical boot.
