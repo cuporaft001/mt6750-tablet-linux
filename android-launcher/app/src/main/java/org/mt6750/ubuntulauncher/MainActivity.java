@@ -232,10 +232,10 @@ public class MainActivity extends Activity {
             p.destroy();
             if (p.isAlive()) p.destroyForcibly();
             reader.join(1500);
-            return "ROOT_COMMAND_STATUS=TIMEOUT\\n" + readCaptured(bytes);
+            return "ROOT_COMMAND_STATUS=TIMEOUT\n" + readCaptured(bytes);
         }
         reader.join(1500);
-        return "ROOT_COMMAND_EXIT=" + p.exitValue() + "\\n" + readCaptured(bytes);
+        return "ROOT_COMMAND_EXIT=" + p.exitValue() + "\n" + readCaptured(bytes);
     }
 
     private String readCaptured(ByteArrayOutputStream bytes) throws Exception {
@@ -262,47 +262,77 @@ public class MainActivity extends Activity {
 
     private String scanScript(String dir) {
         return commonChecks(dir) +
-            "MNT=/data/local/tmp/k55-linux/scan; mkdir -p \"$MNT\"; FOUND=''; " +
-            "echo '=== SCAN EXISTING USB PARTITIONS (READ ONLY) ==='; " +
-            "for PART in /dev/block/sda[0-9]* /dev/sda[0-9]*; do " +
-            "[ -b \"$PART\" ] || continue; " +
-            "if mount -t ext4 -o ro,noload \"$PART\" \"$MNT\" 2>/dev/null; then " +
-            "INIT=$(readlink -f \"$MNT/sbin/init\" 2>/dev/null || echo \"$MNT/sbin/init\"); " +
-            "if [ -f \"$INIT\" ]; then MACH=$(od -An -tu2 -j18 -N2 \"$INIT\" 2>/dev/null | tr -d ' '); " +
-            "if [ \"$MACH\" = 183 ]; then BASE=${PART##*/}; FOUND=/dev/$BASE; echo \"ARM64_UBUNTU_ROOT=$FOUND\"; umount \"$MNT\"; break; " +
-            "elif [ \"$MACH\" = 62 ]; then echo \"X86_64_UBUNTU_ROOT_NOT_SUPPORTED=$PART\"; else echo \"NON_ARM64_ROOT=$PART ELF_MACHINE=$MACH\"; fi; fi; umount \"$MNT\"; fi; done; " +
-            "if [ -z \"$FOUND\" ]; then " +
-            "for PART in /dev/block/sda[0-9]* /dev/sda[0-9]*; do [ -b \"$PART\" ] || continue; " +
-            "for TYPE in vfat iso9660; do if mount -t \"$TYPE\" -o ro \"$PART\" \"$MNT\" 2>/dev/null; then " +
-            "if [ -e \"$MNT/EFI/BOOT/BOOTX64.EFI\" ]; then echo 'X86_64_UBUNTU_INSTALL_MEDIA detected (not bootable on this ARM64 tablet)'; fi; " +
-            "if [ -e \"$MNT/EFI/BOOT/BOOTAA64.EFI\" ]; then echo 'ARM64_UBUNTU_INSTALL_MEDIA detected; this is installer media, not an installed root filesystem'; fi; " +
-            "umount \"$MNT\"; fi; done; done; " +
-            "echo 'NO_ARM64_EXT4_ROOT_FOUND'; exit 41; fi\n" +
-            "echo 'KEXEC_NOT_ATTEMPTED: running Android kernel previously returned ENOSYS'; " +
-            "echo 'USB_SCAN_COMPLETE; no partitions were written'; exit 0\n";
+            "MNT=/data/local/tmp/k55-linux/scan; mkdir -p \"$MNT\"; FOUND=''; FOUND_INIT=''; SEEN=' '; PART_COUNT=0; MEDIA_ARM64=0; MEDIA_X86=0; CASPER_MEDIA=0; " +
+            "echo '=== USB BLOCK NODES (READ ONLY) ==='; ls -l /dev/block/sda* /dev/sda* 2>/dev/null || true; " +
+            "echo '=== SCAN WHOLE DISK AND PARTITIONS FOR UBUNTU ROOT ==='; " +
+            "for PART in /dev/block/sda /dev/sda /dev/block/sda[0-9]* /dev/sda[0-9]*; do " +
+            "[ -b \"$PART\" ] || continue; BASE=$(basename \"$PART\"); " +
+            "case \"$SEEN\" in *\" $BASE \"*) continue;; esac; SEEN=\"$SEEN$BASE \"; PART_COUNT=$((PART_COUNT+1)); " +
+            "echo \"CHECK_BLOCK_DEVICE=$PART\"; " +
+            "if mount -t ext4 -o ro,noload \"$PART\" \"$MNT\"; then " +
+            "echo \"EXT4_MOUNT_OK=$PART\"; " +
+            "if [ -f \"$MNT/etc/os-release\" ] && grep -qi '^ID=ubuntu$' \"$MNT/etc/os-release\"; then " +
+            "for INIT in \"$MNT/sbin/init\" \"$MNT/lib/systemd/systemd\" \"$MNT/usr/lib/systemd/systemd\"; do " +
+            "[ -f \"$INIT\" ] || continue; " +
+            "if [ -L \"$INIT\" ]; then echo \"INIT_SYMLINK_SKIPPED=$INIT\"; continue; fi; " +
+            "MAGIC=$(od -An -tx1 -j0 -N4 \"$INIT\" 2>/dev/null | tr -d ' '); " +
+            "CLASS=$(od -An -tu1 -j4 -N1 \"$INIT\" 2>/dev/null | tr -d ' '); " +
+            "MACH=$(od -An -tu2 -j18 -N2 \"$INIT\" 2>/dev/null | tr -d ' '); " +
+            "echo \"INIT_CANDIDATE=$INIT ELF_MAGIC=$MAGIC ELF_CLASS=$CLASS ELF_MACHINE=$MACH\"; " +
+            "if [ \"$MAGIC\" = '7f454c46' ] && [ \"$CLASS\" = '2' ] && [ \"$MACH\" = '183' ]; then " +
+            "FOUND=\"$PART\"; FOUND_INIT=\"$INIT\"; break; fi; " +
+            "if [ \"$MACH\" = '62' ]; then echo \"X86_64_UBUNTU_ROOT_NOT_SUPPORTED=$PART\"; fi; " +
+            "done; else echo \"NOT_UBUNTU_ROOT=$PART\"; fi; " +
+            "umount \"$MNT\" || true; else echo \"EXT4_MOUNT_FAILED=$PART\"; fi; " +
+            "if [ -n \"$FOUND\" ]; then break; fi; done; " +
+            "if [ -n \"$FOUND\" ]; then echo \"ARM64_UBUNTU_ROOT=$FOUND\"; echo \"ARM64_UBUNTU_INIT=$FOUND_INIT\"; " +
+            "echo 'ROOTFS_CHECK=Ubuntu ext4 with ELF64 AArch64 init'; exit 0; fi; " +
+            "echo '=== CHECK INSTALLER MEDIA (ISO9660/VFAT) ==='; SEEN=' '; " +
+            "for PART in /dev/block/sda /dev/sda /dev/block/sda[0-9]* /dev/sda[0-9]*; do " +
+            "[ -b \"$PART\" ] || continue; BASE=$(basename \"$PART\"); " +
+            "case \"$SEEN\" in *\" $BASE \"*) continue;; esac; SEEN=\"$SEEN$BASE \"; " +
+            "for TYPE in vfat iso9660; do " +
+            "if mount -t \"$TYPE\" -o ro \"$PART\" \"$MNT\"; then " +
+            "if [ -e \"$MNT/EFI/BOOT/BOOTAA64.EFI\" ]; then MEDIA_ARM64=1; echo \"ARM64_INSTALLER_EFI_FOUND=$PART\"; fi; " +
+            "if [ -e \"$MNT/EFI/BOOT/BOOTX64.EFI\" ]; then MEDIA_X86=1; echo \"X86_64_INSTALLER_EFI_FOUND=$PART\"; fi; " +
+            "if [ -e \"$MNT/casper/filesystem.squashfs\" ]; then CASPER_MEDIA=1; echo \"UBUNTU_CASPER_SQUASHFS_FOUND=$PART\"; fi; " +
+            "if [ -s \"$MNT/casper/initrd\" ]; then echo \"UBUNTU_CASPER_INITRD_FOUND=$PART\"; fi; " +
+            "umount \"$MNT\" || true; else echo \"$TYPE mount failed: $PART\"; fi; " +
+            "done; done; " +
+            "echo '=== SCAN RESULT ==='; echo \"USB_BLOCK_NODES_SCANNED=$PART_COUNT\"; " +
+            "if [ \"$MEDIA_ARM64\" = '1' ] && [ \"$CASPER_MEDIA\" = '1' ]; then " +
+            "echo 'ARM64_UBUNTU_INSTALL_MEDIA_FOUND_NOT_INSTALLED_ROOTFS'; " +
+            "elif [ \"$MEDIA_X86\" = '1' ] || [ \"$CASPER_MEDIA\" = '1' ]; then " +
+            "echo 'UBUNTU_INSTALL_MEDIA_FOUND_ARCH_OR_ROOTFS_NOT_CONFIRMED'; " +
+            "else echo 'NO_SUPPORTED_UBUNTU_ROOT_OR_INSTALLER_MEDIA_FOUND'; fi; " +
+            "echo 'NO_ARM64_EXT4_ROOT_FOUND'; exit 41\n";
     }
-
 
     private String installerScript(String dir, boolean execute) {
         String finish;
         if (execute) {
             finish = "\"$KEXEC\" -l \"$P/Image\" --initrd=\"$INITRD\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
-                "sync; echo '=== EXECUTING UBUNTU INITRD ON K55 KERNEL: ANDROID WILL STOP ==='; \"$KEXEC\" -e\\n";
+                "sync; echo '=== EXECUTING UBUNTU INITRD ON K55 KERNEL: ANDROID WILL STOP ==='; \"$KEXEC\" -e\n";
         } else {
             finish = "echo '=== KEXEC PRE-FLIGHT: K55 IMAGE + K55 DTB + UBUNTU INITRD ==='; " +
                 "\"$KEXEC\" -l \"$P/Image\" --initrd=\"$INITRD\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
-                "\"$KEXEC\" -u; echo INSTALLER_KEXEC_TEST_OK\\n";
+                "\"$KEXEC\" -u; echo INSTALLER_KEXEC_TEST_OK\n";
         }
         return commonChecks(dir) +
-            "MNT=/data/local/tmp/k55-linux/installer-mnt; mkdir -p \"$MNT\"; INITRD=/data/local/tmp/k55-linux/installer-initrd; FOUND=0; " +
-            "echo '=== FIND UBUNTU CASPER INITRD ON USB (READ ONLY) ==='; " +
-            "for PART in /dev/block/sda[0-9]* /dev/sda[0-9]*; do [ -b \"$PART\" ] || continue; " +
+            "MNT=/data/local/tmp/k55-linux/installer-mnt; mkdir -p \"$MNT\"; INITRD=/data/local/tmp/k55-linux/installer-initrd; FOUND=0; ARM64_EFI=0; X86_EFI=0; " +
+            "echo '=== FIND ARM64 UBUNTU CASPER INITRD ON USB (READ ONLY) ==='; " +
+            "for PART in /dev/block/sda /dev/sda /dev/block/sda[0-9]* /dev/sda[0-9]*; do [ -b \"$PART\" ] || continue; " +
             "for TYPE in iso9660 vfat ext4; do OPT=ro; [ \"$TYPE\" = ext4 ] && OPT=ro,noload; " +
-            "if mount -t \"$TYPE\" -o \"$OPT\" \"$PART\" \"$MNT\" 2>/dev/null; then " +
-            "if [ -s \"$MNT/casper/initrd\" ]; then cp \"$MNT/casper/initrd\" \"$INITRD\"; " +
-            "FOUND=1; echo \"UBUNTU_CASPER_INITRD_FOUND on $PART\"; umount \"$MNT\"; break; fi; " +
-            "umount \"$MNT\"; fi; done; [ \"$FOUND\" = 1 ] && break; done; " +
-            "test \"$FOUND\" = 1 || { echo UBUNTU_CASPER_INITRD_NOT_FOUND; exit 43; }; " +
+            "if mount -t \"$TYPE\" -o \"$OPT\" \"$PART\" \"$MNT\"; then " +
+            "[ -e \"$MNT/EFI/BOOT/BOOTAA64.EFI\" ] && ARM64_EFI=1; " +
+            "[ -e \"$MNT/EFI/BOOT/BOOTX64.EFI\" ] && X86_EFI=1; " +
+            "if [ \"$X86_EFI\" = 1 ] && [ \"$ARM64_EFI\" = 0 ]; then echo X86_64_INSTALLER_NOT_SUPPORTED; " +
+            "elif [ \"$ARM64_EFI\" = 1 ] && [ -s \"$MNT/casper/initrd\" ] && [ -s \"$MNT/casper/filesystem.squashfs\" ]; then " +
+            "cp \"$MNT/casper/initrd\" \"$INITRD\"; FOUND=1; echo \"ARM64_UBUNTU_CASPER_FOUND=$PART\"; " +
+            "else echo \"CASPER_OR_ARM64_MARKERS_MISSING=$PART\"; fi; " +
+            "umount \"$MNT\" || true; [ \"$FOUND\" = 1 ] && break; " +
+            "else echo \"$TYPE mount failed: $PART\"; fi; done; [ \"$FOUND\" = 1 ] && break; done; " +
+            "test \"$FOUND\" = 1 || { echo ARM64_UBUNTU_CASPER_INITRD_NOT_FOUND; exit 43; }; " +
             "test -s \"$P/Image\" && test -s \"$P/board.dtb\" || { echo K55_KERNEL_OR_DTB_MISSING; exit 44; }; " +
             "echo 'KERNEL_SOURCE=embedded_K55_Image_3.18.119'; echo 'DTB_SOURCE=embedded_k55v1_64_bsp.dtb'; " +
             "echo 'CASPER_VMLINUZ_IGNORED=1 (generic installer kernel is not used)'; " +
@@ -323,11 +353,9 @@ public class MainActivity extends Activity {
         File dir = installPayload();
         String preflight = runRoot(installerScript(dir.getAbsolutePath(), false), 240);
         if (!preflight.contains("INSTALLER_KEXEC_TEST_OK")) {
-            throw new IOException("Проверка ARM64-установщика или kexec не прошла. Запуск отменён.\\n" + preflight);
+            throw new IOException("Проверка ARM64-установщика или kexec не прошла. Запуск отменён.\n" + preflight);
         }
-        String confirmation = "Проверка kexec пройдена. Запускаю найденный ARM64-установщик.\\n" + preflight;
-        String execution = runRoot(installerScript(dir.getAbsolutePath(), true), 120);
-        return confirmation + "\\n========== ЗАПУСК УСТАНОВЩИКА ==========" + "\\n" + execution;
+        throw new IOException("K55_BOOT_HANDOFF_NOT_VALIDATED: kexec load/unload test passed, but the previous P50 recovery boot stopped during early CPU bring-up. Execution is intentionally withheld until that kernel boot is validated.\n" + preflight);
     }
 
     private String checkUbuntu() throws Exception {
@@ -337,7 +365,7 @@ public class MainActivity extends Activity {
     }
 
     private String findRootPartition(String output) throws Exception {
-        Matcher m = Pattern.compile("ARM64_UBUNTU_ROOT=(/dev/(?:block/)?sda[0-9]+)").matcher(output);
+        Matcher m = Pattern.compile("ARM64_UBUNTU_ROOT=(/dev/(?:block/)?sda(?:[0-9]+)?)").matcher(output);
         if (!m.find()) throw new IOException("Не найден существующий ARM64 Ubuntu root-раздел. Проверь архитектуру и разметку флешки.\n" + output);
         return m.group(1);
     }
@@ -345,19 +373,19 @@ public class MainActivity extends Activity {
     private String launchUbuntu() throws Exception {
         File dir = installPayload();
         String scan = runRoot(scanScript(dir.getAbsolutePath()), 180);
-        if (!scan.contains("KEXEC_TEST_OK")) throw new IOException("Проверка kexec или Ubuntu не прошла. Запуск отменён.\n" + scan);
+        if (!scan.contains("ARM64_UBUNTU_ROOT=")) {
+            throw new IOException("Не найден установленный Ubuntu ARM64 root-раздел.\n" + scan);
+        }
         String part = findRootPartition(scan);
-        String script = commonChecks(dir.getAbsolutePath()) +
-            "ROOTPART=" + q(part) + "\n" +
-            "echo '=== FINAL READ-ONLY ROOT CHECK ==='; MNT=/data/local/tmp/k55-linux/final; mkdir -p \"$MNT\"; " +
-            "mount -t ext4 -o ro,noload \"$ROOTPART\" \"$MNT\"; INIT=$(readlink -f \"$MNT/sbin/init\"); " +
-            "MACH=$(od -An -tu2 -j18 -N2 \"$INIT\" | tr -d ' '); umount \"$MNT\"; " +
-            "test \"$MACH\" = 183 || { echo ROOT_ARCH_CHANGED; exit 42; }\n" +
-            "echo '=== LOADING K55 KERNEL WITH EXISTING UBUNTU ROOT ==='; " +
-            "CMDLINE=\"console=tty0 root=$ROOTPART rootfstype=ext4 rootwait rw loglevel=7\"; " +
+        String probeScript = commonChecks(dir.getAbsolutePath()) +
+            "CMDLINE=" + q("console=tty0 root=" + part + " rootfstype=ext4 rootwait rw loglevel=7") + "\n" +
             "\"$KEXEC\" -l \"$P/Image\" --initrd=\"$P/initramfs.cpio.gzdata\" --dtb=\"$P/board.dtb\" --command-line=\"$CMDLINE\"; " +
-            "sync; echo '=== EXECUTING KEXEC: ANDROID WILL STOP ==='; \"$KEXEC\" -e\n";
-        return runRoot(script, 120);
+            "\"$KEXEC\" -u; echo KEXEC_TEST_OK\n";
+        String probe = runRoot(probeScript, 120);
+        if (!probe.contains("KEXEC_TEST_OK")) {
+            throw new IOException("KEXEC_LOAD_PREFLIGHT_FAILED: Android kernel не принял загрузку ядра.\n" + probe);
+        }
+        throw new IOException("K55_BOOT_HANDOFF_NOT_VALIDATED: проверка kexec прошла, но прежняя загрузка P50 остановилась на раннем запуске CPU. Передача управления не выполнена.");
     }
 
     private String rebootBootloader() throws Exception {

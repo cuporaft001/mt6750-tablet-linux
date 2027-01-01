@@ -20,6 +20,33 @@ jobs:
       - name: Checkout project
         uses: actions/checkout@v4
 
+      - name: Validate USB scanner and guarded boot handoff
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android-launcher/app/src/main/java/org/mt6750/ubuntulauncher/MainActivity.java")
+          s = p.read_text()
+          required = [
+              "for PART in /dev/block/sda /dev/sda /dev/block/sda[0-9]* /dev/sda[0-9]*",
+              "ARM64_UBUNTU_ROOT=",
+              "ELF_MAGIC=$MAGIC",
+              "ELF_CLASS=$CLASS",
+              "ARM64_INSTALLER_EFI_FOUND=",
+              "X86_64_INSTALLER_EFI_FOUND=",
+              "UBUNTU_CASPER_SQUASHFS_FOUND=",
+              "K55_BOOT_HANDOFF_NOT_VALIDATED",
+              "KEXEC_LOAD_PREFLIGHT_FAILED",
+          ]
+          missing = [item for item in required if item not in s]
+          if missing:
+              raise SystemExit("Launcher source contract failed; missing: " + ", ".join(missing))
+          if 'readlink -f \\"$MNT/sbin/init\\"' in s:
+              raise SystemExit("Absolute guest init symlinks must not be resolved in Android's host namespace")
+          if 'installerScript(dir.getAbsolutePath(), true)' in s:
+              raise SystemExit("Unvalidated installer handoff must remain disabled")
+          print("USB scanner source checks passed; unvalidated boot handoff is guarded.")
+          PY
+
       - name: Install build tools
         run: |
           sudo apt-get update
