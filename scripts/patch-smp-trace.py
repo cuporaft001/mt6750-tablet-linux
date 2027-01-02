@@ -19,6 +19,24 @@ def patch(rel, replacements):
     path.write_text(text)
     print(f"PATCHED {rel}")
 
+def patch_scoped(rel, start_marker, end_marker, replacements):
+    path = root / rel
+    text = path.read_text()
+    start = text.find(start_marker)
+    if start < 0:
+        raise SystemExit(f"{rel}: scope start not found: {start_marker}")
+    end = text.find(end_marker, start + len(start_marker))
+    if end < 0:
+        raise SystemExit(f"{rel}: scope end not found: {end_marker}")
+    chunk = text[start:end]
+    for old, new, label in replacements:
+        count = chunk.count(old)
+        if count != 1:
+            raise SystemExit(f"{rel}: expected one scoped match for {label}, found {count}")
+        chunk = chunk.replace(old, new, 1)
+    path.write_text(text[:start] + chunk + text[end:])
+    print(f"PATCHED {rel} within {start_marker}")
+
 patch("drivers/misc/mediatek/base/power/mt6755/mt_psci.c", [
 (
 """#include <linux/init.h>""",
@@ -56,7 +74,7 @@ patch("drivers/misc/mediatek/base/power/mt6755/mt_psci.c", [
 )
 ])
 
-patch("drivers/misc/mediatek/base/power/mt6755/mt_spm_mtcmos.c", [
+patch_scoped("drivers/misc/mediatek/base/power/mt6755/mt_spm_mtcmos.c", "int spm_mtcmos_ctrl_cpu1(", "int spm_mtcmos_ctrl_cpu2(", [
 (
 """		if (!(spm_read(PWR_STATUS) & MP0_CPUTOP_PWR_STA_MASK) &&
 		    !(spm_read(PWR_STATUS_2ND) & MP0_CPUTOP_PWR_STA_MASK))
