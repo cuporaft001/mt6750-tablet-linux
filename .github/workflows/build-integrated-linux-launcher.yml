@@ -58,6 +58,12 @@ jobs:
           git clone --filter=blob:none --no-checkout https://github.com/Vgdn1942/android_kernel_mt6755_3.18.119.git kernel
           git -C kernel checkout 2b9237953a86a145cd801d85fdde92d656275ca8
 
+      - name: Instrument PSCI, MTCMOS and WDT Kicker boot trace
+        run: |
+          set -euxo pipefail
+          python3 scripts/patch-smp-trace.py kernel
+          grep -R -n 'TRACE: ' kernel/drivers/misc/mediatek/base/power/mt6755/mt_psci.c kernel/drivers/misc/mediatek/base/power/mt6755/mt_spm_mtcmos.c kernel/drivers/watchdog/mediatek/wdk/wd_common_drv.c
+
       - name: Configure K55 kernel for USB rootfs boot
         working-directory: kernel
         run: |
@@ -279,6 +285,7 @@ jobs:
             echo "Boot method: kexec payload retained for future boot-chain work; launch disabled after stock-kernel ENOSYS"
             echo "USB target: existing ARM64 Ubuntu ext4 root partition; scanning is read-only, boot-time root mount is read-write with normal journal replay"
             echo "Internal boot/recovery partitions: not written; kexec launch is disabled in this diagnostic build"
+            echo "Boot trace: PSCI/MTCMOS CPU1-7 and WDT Kicker pr_emerg markers enabled for this diagnostic build"
             echo "Hardware validation: not yet performed on the physical tablet"
           } > "$ASSETS/BUILD-INFO.txt"
           cd "$ASSETS"
