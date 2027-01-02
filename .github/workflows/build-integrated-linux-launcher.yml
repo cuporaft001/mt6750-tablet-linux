@@ -36,6 +36,8 @@ jobs:
               "UBUNTU_CASPER_SQUASHFS_FOUND=",
               "K55_BOOT_HANDOFF_NOT_VALIDATED",
               "KEXEC_LOAD_PREFLIGHT_FAILED",
+              "Трассировка SMP / WDT (pstore + expdb)",
+              "Поиск сообщений в tee1 / tee2 / LK",
           ]
           missing = [item for item in required if item not in s]
           if missing:
