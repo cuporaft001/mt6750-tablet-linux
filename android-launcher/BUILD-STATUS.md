@@ -27,3 +27,18 @@ The stock Android kernel returned `kexec_load: Function not implemented` (ENOSYS
 
 ## Next technical gate
 Resolve early kernel boot/SMP on the exact board using the observed P50 boot/recovery images, board DTB/DTBO and captured logs. Only after a verified boot path exists should the app expose an explicit Rescue/Linux handoff action.
+
+## SMP / WDT trace build (2027-01-02)
+
+The diagnostic workflow now applies a checked source patch to the pinned kernel before configuration/build:
+- `mt_psci_cpu_boot()`: markers before/after the PSCI CPU boot callback and before/after the SPM MTCMOS call, with the logical CPU number.
+- `spm_mtcmos_ctrl_cpu1()`: MP0 power-status snapshot, entry/return around `spm_mtcmos_ctrl_cpusys0()`, and markers before/after both CPU1 power-status and SRAM-PDN-ACK waits.
+- `wd_common_drv.c:start_kicker()`: entry and successful-completion markers.
+- The patch script fails the workflow if any expected source fragment is missing or ambiguous.
+
+The Android app's Журналы page now has read-only collection actions for:
+- TRACE / SMP / watchdog lines from `/sys/fs/pstore` and `/proc/last_kmsg`;
+- matching strings from an expdb by-name node, if exposed;
+- matching strings from tee1, tee2 and LK by-name nodes, if exposed.
+
+These are read-only scans. They do not write to, erase, or flash any block device. Missing by-name entries are reported rather than guessed. The app remains a diagnostic companion; the Linux handoff stays disabled.
