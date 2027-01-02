@@ -45,3 +45,5 @@ These are read-only scans. They do not write to, erase, or flash any block devic
 
 - CI guard caught that the MP0 cluster power-up condition is shared by four CPU functions; the trace patch is now scoped strictly to `spm_mtcmos_ctrl_cpu1()`, preventing accidental instrumentation of CPU0/2/3.
 - C string newline escapes in the patch generator were corrected before the latest rebuild.
+
+- The first scoped-patch CI rerun exposed a second patch-template escaping issue in the WDT completion marker. The Python template now preserves the C `\\n` escape; the next run is the first one using the corrected full patch.
