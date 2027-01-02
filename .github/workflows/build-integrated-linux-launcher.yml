@@ -71,6 +71,9 @@ jobs:
         run: |
           set -euxo pipefail
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- k55v1_64_bsp_defconfig
+          # Enable the vendor WDT Kicker explicitly so its start_kicker() trace is compiled.
+          scripts/config --enable MTK_WATCHDOG
+          scripts/config --enable MTK_WD_KICKER
           scripts/config --enable BLK_DEV_INITRD
           scripts/config --enable SQUASHFS
           scripts/config --enable SQUASHFS_XZ
@@ -96,7 +99,10 @@ jobs:
           scripts/config --enable FAT_FS
           scripts/config --enable VFAT_FS
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
-          grep -E '^(CONFIG_(BLK_DEV_INITRD|RD_GZIP|DEVTMPFS|DEVTMPFS_MOUNT|PROC_FS|SYSFS|EXT4_FS|SCSI|BLK_DEV_SD|USB_XHCI_HCD|USB_XHCI_PLATFORM|USB_XHCI_MTK|USB_STORAGE|SQUASHFS|SQUASHFS_XZ|BLK_DEV_LOOP|ISO9660_FS|OVERLAY_FS))=' .config
+          grep -E '^(CONFIG_(BLK_DEV_INITRD|RD_GZIP|DEVTMPFS|DEVTMPFS_MOUNT|PROC_FS|SYSFS|EXT4_FS|SCSI|BLK_DEV_SD|USB_XHCI_HCD|USB_XHCI_PLATFORM|USB_XHCI_MTK|USB_STORAGE|SQUASHFS|SQUASHFS_XZ|BLK_DEV_LOOP|ISO9660_FS|OVERLAY_FS|MTK_WATCHDOG|MTK_WD_KICKER))=' .config
+          for c in MTK_WATCHDOG MTK_WD_KICKER; do
+            grep -q "^CONFIG_${c}=y$" .config || { echo "Required trace driver option missing: ${c}"; exit 1; }
+          done
           # KEXEC is needed in the running Android kernel for kexec-tools, not in this replacement payload kernel.
           for c in BLK_DEV_INITRD RD_GZIP DEVTMPFS PROC_FS SYSFS EXT4_FS SCSI BLK_DEV_SD USB_XHCI_MTK USB_STORAGE SQUASHFS SQUASHFS_XZ BLK_DEV_LOOP ISO9660_FS OVERLAY_FS EFI_PARTITION MSDOS_PARTITION; do
             grep -q "^CONFIG_${c}=y$" .config || { echo "Required kernel option missing: ${c}"; exit 1; }
@@ -124,6 +130,10 @@ jobs:
           test -s arch/arm64/boot/Image
           test -s arch/arm64/boot/Image.gz
           test -s arch/arm64/boot/dts/k55v1_64_bsp.dtb
+          test -s drivers/misc/mediatek/base/power/mt6755/mt_psci.o
+          test -s drivers/misc/mediatek/base/power/mt6755/mt_spm_mtcmos.o
+          test -s drivers/watchdog/mediatek/wdk/wd_common_drv.o
+          echo "TRACE_OBJECTS=mt_psci.o,mt_spm_mtcmos.o,wd_common_drv.o"
           file arch/arm64/boot/Image arch/arm64/boot/dts/k55v1_64_bsp.dtb
           dtc -I dtb -O dts arch/arm64/boot/dts/k55v1_64_bsp.dtb 2>/dev/null | grep -m1 -E 'compatible = .*mediatek,MT6755'
 
