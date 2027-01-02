@@ -129,6 +129,21 @@ public class MainActivity extends Activity {
             card("Фильтр системных сообщений", "Вместо отправки полного dmesg выводятся только диагностические строки.");
             action("Ошибки ядра", () -> runRoot("dmesg 2>/dev/null | grep -Ei 'err|fail|mtk|mmc|lcm|drm|gpu|pinctrl|regulator|watchdog|timeout|panic' | tail -n 300", 60));
             action("Состояние загрузки", () -> runRoot("getprop | grep -Ei 'boot|board|hardware|platform|model'; echo '=== LAST_KMSG / PSTORE ==='; ls -lah /sys/fs/pstore /proc/last_kmsg 2>/dev/null", 45));
+            action("Трассировка SMP / WDT (pstore + expdb)", () -> runRoot(
+                "set +e; echo '=== PSTORE / LAST_KMSG TRACE ==='; " +
+                "for f in /sys/fs/pstore/* /proc/last_kmsg; do [ -f \"$f\" ] || continue; " +
+                "echo \"--- $f ---\"; grep -aE 'TRACE:|inter-cpu call|Kernel WDT not ready|Wait until cpu|watchdog|CPU[0-7]' \"$f\" | tail -n 250 || true; done; " +
+                "echo '=== EXPDB BY-NAME (READ ONLY) ==='; " +
+                "for base in /dev/block/by-name /dev/block/platform/mtk-msdc.0/11230000.msdc0/by-name; do " +
+                "f=\"$base/expdb\"; [ -r \"$f\" ] || continue; ls -l \"$f\"; " +
+                "grep -a -o -E '.{0,80}(TRACE:|inter-cpu call|Kernel WDT not ready|Wait until cpu).{0,80}' \"$f\" | tail -n 250 || true; done; " +
+                "echo '=== TRACE COLLECTION END ==='", 180));
+            action("Поиск сообщений в tee1 / tee2 / LK", () -> runRoot(
+                "set +e; for name in tee1 tee2 lk; do found=0; " +
+                "for base in /dev/block/by-name /dev/block/platform/mtk-msdc.0/11230000.msdc0/by-name; do " +
+                "f=\"$base/$name\"; [ -r \"$f\" ] || continue; found=1; echo \"=== $f ===\"; " +
+                "grep -a -o -E '.{0,60}(inter-cpu call|Kernel WDT not ready|Wait until cpu).{0,60}' \"$f\" | head -n 80 || true; done; " +
+                "[ \"$found\" = 1 ] || echo \"$name: by-name entry not found\"; done", 180));
         } else {
             card("Защита устройства", "По умолчанию READ-ONLY. Приложение не изменяет VPN, сеть, загрузчик, LK, preloader, NVRAM или разделы eMMC.");
             card("Заблокированные операции", "Нет автоматической прошивки, форматирования, изменения таблицы разделов или запуска kexec. Эти функции нельзя включать до проверки способа восстановления и успешной загрузки ядра.");
