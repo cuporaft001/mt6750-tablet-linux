@@ -59,15 +59,15 @@ patch("drivers/misc/mediatek/base/power/mt6755/mt_psci.c", [
 {
 	int ret;
 
-	pr_emerg("TRACE: PSCI cpu=%u enter\n", cpu);
+	pr_emerg("TRACE: PSCI cpu=%u enter\\n", cpu);
 	ret = cpu_psci_ops.cpu_boot(cpu);
-	pr_emerg("TRACE: PSCI cpu=%u cpu_boot returned %d\n", cpu, ret);
+	pr_emerg("TRACE: PSCI cpu=%u cpu_boot returned %d\\n", cpu, ret);
 	if (ret < 0)
 		return ret;
 
-	pr_emerg("TRACE: MTCMOS cpu=%u enter\n", cpu);
+	pr_emerg("TRACE: MTCMOS cpu=%u enter\\n", cpu);
 	ret = spm_mtcmos_ctrl_cpu(cpu, STA_POWER_ON, 1);
-	pr_emerg("TRACE: MTCMOS cpu=%u returned %d\n", cpu, ret);
+	pr_emerg("TRACE: MTCMOS cpu=%u returned %d\\n", cpu, ret);
 	return ret;
 }""",
 "mt_psci_cpu_boot body"
@@ -79,13 +79,13 @@ patch_scoped("drivers/misc/mediatek/base/power/mt6755/mt_spm_mtcmos.c", "int spm
 """		if (!(spm_read(PWR_STATUS) & MP0_CPUTOP_PWR_STA_MASK) &&
 		    !(spm_read(PWR_STATUS_2ND) & MP0_CPUTOP_PWR_STA_MASK))
 			spm_mtcmos_ctrl_cpusys0(state, chkWfiBeforePdn);""",
-"""		pr_emerg("TRACE: CPU1 pre-power PWR_STATUS=0x%x PWR_STATUS_2ND=0x%x\n",
+"""		pr_emerg("TRACE: CPU1 pre-power PWR_STATUS=0x%x PWR_STATUS_2ND=0x%x\\n",
 			 spm_read(PWR_STATUS), spm_read(PWR_STATUS_2ND));
 		if (!(spm_read(PWR_STATUS) & MP0_CPUTOP_PWR_STA_MASK) &&
 		    !(spm_read(PWR_STATUS_2ND) & MP0_CPUTOP_PWR_STA_MASK)) {
-			pr_emerg("TRACE: CPU1 calling cpusys0\n");
+			pr_emerg("TRACE: CPU1 calling cpusys0\\n");
 			spm_mtcmos_ctrl_cpusys0(state, chkWfiBeforePdn);
-			pr_emerg("TRACE: CPU1 cpusys0 returned\n");
+			pr_emerg("TRACE: CPU1 cpusys0 returned\\n");
 		}""",
 "CPU1 cpusys0 call"
 ),
@@ -95,13 +95,13 @@ patch_scoped("drivers/misc/mediatek/base/power/mt6755/mt_spm_mtcmos.c", "int spm
 			/* no ops */
 			;
 		}""",
-"""		pr_emerg("TRACE: CPU1 wait PWR_STATUS\n");
+"""		pr_emerg("TRACE: CPU1 wait PWR_STATUS\\n");
 		while (!(spm_read(PWR_STATUS) & MP0_CPU1_PWR_STA_MASK)
 		       || !(spm_read(PWR_STATUS_2ND) & MP0_CPU1_PWR_STA_MASK)) {
 			/* no ops */
 			;
 		}
-		pr_emerg("TRACE: CPU1 PWR_STATUS ok\n");""",
+		pr_emerg("TRACE: CPU1 PWR_STATUS ok\\n");""",
 "CPU1 PWR_STATUS wait"
 ),
 (
@@ -109,12 +109,12 @@ patch_scoped("drivers/misc/mediatek/base/power/mt6755/mt_spm_mtcmos.c", "int spm
 			/* no ops */
 			;
 		}""",
-"""		pr_emerg("TRACE: CPU1 wait SRAM_PDN_ACK\n");
+"""		pr_emerg("TRACE: CPU1 wait SRAM_PDN_ACK\\n");
 		while (spm_read(MP0_CPU1_L1_PDN) & MP0_CPU1_SRAM_PDN_ACK) {
 			/* no ops */
 			;
 		}
-		pr_emerg("TRACE: CPU1 SRAM_PDN_ACK ok\n");""",
+		pr_emerg("TRACE: CPU1 SRAM_PDN_ACK ok\\n");""",
 "CPU1 SRAM_PDN_ACK wait"
 )
 ])
@@ -132,16 +132,16 @@ patch("drivers/watchdog/mediatek/wdk/wd_common_drv.c", [
 
 	int i;
 
-	pr_emerg("TRACE: WDK start_kicker enter CPU_NR=%d\n", CPU_NR);
+	pr_emerg("TRACE: WDK start_kicker enter CPU_NR=%d\\n", CPU_NR);
 	wk_cpu_update_bit_flag(0, 1);""",
 "start_kicker entry"
 ),
 (
 """	g_kicker_init = 1;
-	pr_alert("[WDK] WDT start kicker done CPU_NR=%d\n", CPU_NR);""",
+	pr_alert("[WDK] WDT start kicker done CPU_NR=%d\\n", CPU_NR);""",
 """	g_kicker_init = 1;
-	pr_emerg("TRACE: WDK start_kicker complete CPU_NR=%d\n", CPU_NR);
-	pr_alert("[WDK] WDT start kicker done CPU_NR=%d\n", CPU_NR);""",
+	pr_emerg("TRACE: WDK start_kicker complete CPU_NR=%d\\n", CPU_NR);
+	pr_alert("[WDK] WDT start kicker done CPU_NR=%d\\n", CPU_NR);""",
 "start_kicker completion"
 )
 ])
