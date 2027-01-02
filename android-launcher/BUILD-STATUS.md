@@ -42,3 +42,6 @@ The Android app's Журналы page now has read-only collection actions for:
 - matching strings from tee1, tee2 and LK by-name nodes, if exposed.
 
 These are read-only scans. They do not write to, erase, or flash any block device. Missing by-name entries are reported rather than guessed. The app remains a diagnostic companion; the Linux handoff stays disabled.
+
+- CI guard caught that the MP0 cluster power-up condition is shared by four CPU functions; the trace patch is now scoped strictly to `spm_mtcmos_ctrl_cpu1()`, preventing accidental instrumentation of CPU0/2/3.
+- C string newline escapes in the patch generator were corrected before the latest rebuild.
