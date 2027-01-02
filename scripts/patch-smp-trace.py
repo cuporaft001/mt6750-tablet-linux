@@ -21,6 +21,12 @@ def patch(rel, replacements):
 
 patch("drivers/misc/mediatek/base/power/mt6755/mt_psci.c", [
 (
+"""#include <linux/init.h>""",
+"""#include <linux/init.h>
+#include <linux/printk.h>""",
+"PSCI printk include"
+),
+(
 """static int mt_psci_cpu_boot(unsigned int cpu)
 {
 	int ret;
